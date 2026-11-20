@@ -1,0 +1,46 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+*.tsbuildinfo
+
+# pnpm pack output
+pack-out/
+*.tgz
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Local npm registry auth
+.npmrc
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Docker
+compose.override.yml
+
+# Coverage
+coverage/
+
+# Claude
+.claude/
+
+# Git worktrees
+.worktrees/
+
+# Job kinds files: only the example is committed
+kinds.json
+
+# prepack copies of the root LICENSE and NOTICE
+packages/*/LICENSE
+packages/*/NOTICE
+apps/*/LICENSE
+apps/*/NOTICE

@@ -1,0 +1,24 @@
+services:
+  llm-cairn:
+    image: ghcr.io/grasshopperpebbles-oss/llm-cairn:0.1.0
+    # Build from this checkout instead of pulling: docker compose -f compose.example.yml up --build
+    build: .
+    restart: unless-stopped
+    env_file:
+      - ./.env
+    environment:
+      # Pinned here because environment outranks env_file: a copied .env cannot turn self on in the container.
+      LLM_CAIRN_SELF: "0"
+      # 127.0.0.1 inside the container is the container, not the host, so point Ollama at the host daemon.
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "3000:3000"
+    healthcheck:
+      # /health needs no key. The image has no curl; node 22 has global fetch.
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s

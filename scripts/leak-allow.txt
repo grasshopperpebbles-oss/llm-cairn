@@ -1,0 +1,27 @@
+# Format: path:pattern:fixed-substring (exact path, exact pattern name, literal substring on the line).
+# scripts/leak-check.sh and scripts/leak-allow.txt are excluded by exact path inside the script.
+# the upgrade-detection message names the old env var so upgraders know what to rename.
+apps/server/src/config.ts:LLM_ENGINE_:LLM_ENGINE_SERVICE_KEY
+# the legacy-variable warning maps each old name to its replacement and detects the old prefix.
+apps/server/src/config.ts:LLM_ENGINE_:LLM_ENGINE_ALLOW_LIVE_API
+apps/server/src/config.ts:LLM_ENGINE_:LLM_ENGINE_ALLOW_SELF
+apps/server/src/config.ts:LLM_ENGINE_:LEGACY_PREFIX =
+# the test asserts the upgrade-detection message and legacy variable handling.
+apps/server/src/__tests__/config.test.ts:LLM_ENGINE_:LLM_ENGINE_SERVICE_KEY
+apps/server/src/__tests__/config.test.ts:LLM_ENGINE_:LLM_ENGINE_ALLOW_SELF
+apps/server/src/__tests__/config.test.ts:LLM_ENGINE_:LLM_ENGINE_OTHER
+# .env.local is the standard gitignored local env file, not a hostname.
+.gitignore:\.local\b:.env.local
+# Placeholder mDNS hostnames in tests; the .local suffix is what the local-endpoint classification under test depends on.
+apps/server/src/__tests__/capabilities.test.ts:\.local\b:lm-host.local
+apps/server/src/__tests__/kindsConfig.test.ts:\.local\b:lm-host.local
+apps/server/src/__tests__/limiter.test.ts:\.local\b:lm-host.local
+apps/server/src/__tests__/liveApiGuard.test.ts:\.local\b:model-host.local
+apps/server/src/__tests__/noPaidPath.test.ts:\.local\b:lm-host.local
+apps/server/src/__tests__/noPaidPath.test.ts:\.local\b:model-host.local
+apps/server/src/__tests__/startupLog.test.ts:\.local\b:lm-host.local
+# Fixture email in a validator test; example.com placeholder.
+packages/llm-cairn/src/__tests__/validator.test.ts:email:john@example.com
+apps/server/src/__tests__/config.test.ts:LLM_ENGINE_:LLM_ENGINE_ALLOW_LIVE_API
+# the configuration doc tells upgraders about the ignored old variable prefix.
+docs/configuration.md:LLM_ENGINE_:LLM_ENGINE_*

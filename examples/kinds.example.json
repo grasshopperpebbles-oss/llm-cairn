@@ -1,0 +1,21 @@
+{
+  "light": {
+    "type": "openai-compatible",
+    "baseUrl": "http://127.0.0.1:1234/v1",
+    "model": "your-local-model",
+    "jsonMode": "json_schema",
+    "timeoutMs": 60000
+  },
+  "heavy": {
+    "type": "provider",
+    "provider": "anthropic",
+    "model": "claude-sonnet-5-5",
+    "timeoutMs": 120000
+  },
+  "dev-claude": {
+    "type": "cli",
+    "cli": "claude",
+    "timeoutMs": 240000,
+    "maxConcurrency": 2
+  }
+}

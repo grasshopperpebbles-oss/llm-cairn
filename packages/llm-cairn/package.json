@@ -1,0 +1,84 @@
+{
+  "name": "@grasshopperpebbles/llm-cairn",
+  "version": "0.1.0",
+  "description": "Stateless LLM gateway: mode-based provider selection + research() with web-search-grounded structured output. Node and Electron main only.",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/grasshopperpebbles-oss/llm-cairn.git",
+    "directory": "packages/llm-cairn"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prepack": "pnpm build && node ../../scripts/copy-legal.mjs"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "nanoid": "^5.1.0"
+  },
+  "peerDependencies": {
+    "@grasshopperpebbles/llm-cairn-provider-anthropic": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-gemini": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-openai": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-grok": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-ollama": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-openai-compatible": "workspace:^",
+    "@grasshopperpebbles/llm-cairn-provider-mock": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@grasshopperpebbles/llm-cairn-provider-anthropic": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-gemini": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-openai": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-grok": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-ollama": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-openai-compatible": {
+      "optional": true
+    },
+    "@grasshopperpebbles/llm-cairn-provider-mock": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "tsup": "^8.5.0",
+    "typescript": "^5.6.3"
+  },
+  "license": "Apache-2.0"
+}
