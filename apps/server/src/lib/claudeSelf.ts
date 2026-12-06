@@ -13,20 +13,20 @@ export interface SelfResponse {
   fallbackOccurred: false;
 }
 
-export type RunClaude = (args: string[], input: string, timeoutMs: number) => Promise<string>;
+export type RunClaude = (args: string[], input: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
 
 /** The gateway passes config.selfTimeoutMs; this is the value when a caller passes none. */
 const DEFAULT_SELF_TIMEOUT_MS = 60_000;
 
 /** Runs `claude` headless. Signed in with the local user's own Claude account; the child env is allowlisted, so it never sees an API key. */
-export const runClaudeCli: RunClaude = (args, input, timeoutMs) =>
-  runCliProcess(process.env.CLAUDE_CLI_PATH || claudeAdapter.command, args, input, timeoutMs);
+export const runClaudeCli: RunClaude = (args, input, timeoutMs, signal) =>
+  runCliProcess(process.env.CLAUDE_CLI_PATH || claudeAdapter.command, args, input, timeoutMs, signal);
 
 type SelfRequest = Partial<Pick<OrchestratorRequest, "system" | "user" | "jsonSchema" | "messages" | "model">> & { timeoutMs?: number };
 
-export async function completeAsSelf(req: SelfRequest, run: RunClaude = runClaudeCli, selfTimeoutMs: number = DEFAULT_SELF_TIMEOUT_MS): Promise<SelfResponse> {
+export async function completeAsSelf(req: SelfRequest, run: RunClaude = runClaudeCli, selfTimeoutMs: number = DEFAULT_SELF_TIMEOUT_MS, signal?: AbortSignal): Promise<SelfResponse> {
   const started = Date.now();
-  const { raw, exit } = await runForOutput(run(claudeAdapter.buildArgs(req), claudeAdapter.buildStdin(req), req.timeoutMs ?? selfTimeoutMs));
+  const { raw, exit } = await runForOutput(run(claudeAdapter.buildArgs(req), claudeAdapter.buildStdin(req), req.timeoutMs ?? selfTimeoutMs, signal));
   const parsed = claudeAdapter.parseOutput(raw, req, exit);
 
   let text = parsed.text;

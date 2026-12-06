@@ -20,6 +20,8 @@ export interface GatewayConfig {
   cliWaitMs: number;
   defaultTimeoutMs: number;
   port: number;
+  /** Address to listen on (LLM_CAIRN_HOST); undefined means all interfaces. */
+  host: string | undefined;
 }
 
 export class GatewayConfigError extends Error {
@@ -121,5 +123,6 @@ export function loadGatewayConfig(env: Record<string, string | undefined>): Gate
     cliWaitMs: parseInteger("LLM_CAIRN_CLI_WAIT_MS", env.LLM_CAIRN_CLI_WAIT_MS, 60_000, 0),
     defaultTimeoutMs: parseInteger("DEFAULT_TIMEOUT_MS", env.DEFAULT_TIMEOUT_MS, 30_000, 1),
     port: parseInteger("PORT", env.PORT, 3000, 1, 65535),
+    host: env.LLM_CAIRN_HOST?.trim() || undefined,
   };
 }

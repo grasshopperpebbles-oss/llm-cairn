@@ -18,6 +18,13 @@ describe("GET /health", () => {
     expect(r.body.version).toBe("0.1.0");
   });
 
+  it("returns ok, service llm-cairn and the version", async () => {
+    const app = express();
+    app.get("/health", makeHealthRoute());
+    const r = await (await serve(app)).get("/health");
+    expect(r.body).toEqual({ ok: true, service: "llm-cairn", version: pkgVersion });
+  });
+
   it("readServerVersion matches apps/server/package.json", () => {
     expect(readServerVersion()).toBe(pkgVersion);
   });

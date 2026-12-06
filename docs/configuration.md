@@ -13,6 +13,7 @@ The gateway reads environment variables. The native server loads them from `./.e
 | `LLM_CAIRN_MAX_CLI` | unlimited | Most CLI processes running at once, shared by the `self` key and every CLI kind (each kind's own `maxConcurrency` still applies inside it). Unset or `0` means unlimited. |
 | `LLM_CAIRN_CLI_WAIT_MS` | `60000` | How long a request waits for a free CLI slot. Past that the gateway answers `503` with code `ENGINE_BUSY` and never starts the process. |
 | `PORT` | `3000` | Listen port (1 to 65535). |
+| `LLM_CAIRN_HOST` | all interfaces | Address to listen on, e.g. `127.0.0.1` to accept only local connections. |
 | `DEFAULT_TIMEOUT_MS` | `30000` | Default provider timeout. Ollama and OpenAI-compatible calls get a longer floor to allow a cold model load. |
 
 Flags accept `1/true/yes/on` and `0/false/no/off`; anything else stops startup with an error.

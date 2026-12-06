@@ -9,6 +9,7 @@ import {
   CLI_ENV_ALLOWLIST,
   CLI_ENV_DENYLIST,
   CLI_KILL_GRACE_MS,
+  CliAbortedError,
   CliExitError,
   CliTimeoutError,
   cliChildEnv,
@@ -79,6 +80,33 @@ function fakeSpawn() {
   }) as unknown as typeof spawn;
   return { impl, children, calls };
 }
+
+describe("aborting a CLI run", () => {
+  it("an aborted signal SIGTERMs the child and rejects CliAbortedError once it closes", async () => {
+    vi.useFakeTimers();
+    const s = fakeSpawn();
+    const ac = new AbortController();
+    const p = makeRunCliProcess(s.impl)("claude", ["-p"], "hi", 60_000, ac.signal);
+    const settled = vi.fn();
+    p.catch(settled);
+    ac.abort();
+    expect(s.children[0].signals).toEqual(["SIGTERM"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled(); // slot stays held until the process is gone
+    await vi.advanceTimersByTimeAsync(CLI_KILL_GRACE_MS);
+    expect(s.children[0].signals).toEqual(["SIGTERM", "SIGKILL"]);
+    s.children[0].finish(null);
+    await expect(p).rejects.toBeInstanceOf(CliAbortedError);
+  });
+
+  it("a signal already aborted never spawns", async () => {
+    const s = fakeSpawn();
+    const ac = new AbortController();
+    ac.abort();
+    await expect(makeRunCliProcess(s.impl)("claude", ["-p"], "hi", 5000, ac.signal)).rejects.toBeInstanceOf(CliAbortedError);
+    expect(s.children).toHaveLength(0);
+  });
+});
 
 describe("CLI child environment", () => {
   it("the allowlist is the documented set", () => {

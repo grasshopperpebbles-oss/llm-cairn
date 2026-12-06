@@ -50,6 +50,12 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
       return;
     }
 
+    // One controller per request: aborted when the caller leaves before the answer is written.
+    const abortController = new AbortController();
+    const signal = abortController.signal;
+    const onClose = () => { if (!res.writableFinished) abortController.abort(); };
+    res.once("close", onClose);
+
     if (parsed.data.kind && deps.kinds) {
       const { kind, system, user, messages, jsonSchema, temperature, maxTokens, timeoutMs } = parsed.data;
       try {
@@ -58,12 +64,15 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
           selfMode: res.locals.selfMode === true,
           runCli: deps.runCli,
           cliSlots: deps.cliSlots,
+          signal,
           fetchImpl: deps.fetchImpl,
           envKeys: deps.envKeys,
           defaultTimeoutMs: deps.defaultTimeoutMs,
         });
+        if (signal.aborted) return;
         res.status(200).json(result);
       } catch (e: unknown) {
+        if (signal.aborted) return;
         if (e instanceof KindError) {
           res.status(e.status).json({ error: e.message, code: e.code, ...(e.details ? { details: e.details } : {}) });
         } else {
@@ -85,10 +94,11 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
     if (res.locals.selfMode === true && rest.mode !== "mock") {
       try {
         const selfReq = { ...orchestratorReq, messages: rest.messages };
-        const run = () => completeAsSelf(selfReq, deps.runClaude, deps.selfTimeoutMs);
+        const run = () => completeAsSelf(selfReq, deps.runClaude, deps.selfTimeoutMs, signal);
         const deadline = Date.now() + (rest.timeoutMs ?? deps.selfTimeoutMs ?? 60_000);
-        res.status(200).json(await (deps.cliSlots ? deps.cliSlots(deadline, run) : run()));
+        res.status(200).json(await (deps.cliSlots ? deps.cliSlots(deadline, run, signal) : run()));
       } catch (e: unknown) {
+        if (signal.aborted) return;
         if (e instanceof CliBusyError) {
           res.status(503).json({ error: e.message, code: "ENGINE_BUSY" });
           return;

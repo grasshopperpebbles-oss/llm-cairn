@@ -48,7 +48,16 @@ export class CliNotFoundError extends Error {
   }
 }
 
-export type RunCli = (command: string, args: string[], stdin: string, timeoutMs: number) => Promise<string>;
+/** The caller left (its connection closed) and the CLI was stopped, or never started. */
+export class CliAbortedError extends Error {
+  constructor() {
+    super("The caller disconnected; the CLI was stopped");
+    this.name = "CliAbortedError";
+  }
+}
+
+/** Runs a CLI and returns its stdout. An aborted `signal` stops the process; the promise rejects CliAbortedError once it has closed. */
+export type RunCli = (command: string, args: string[], stdin: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
 
 /** How the CLI exited, passed to `parseOutput` so the adapter decides whether a non-zero exit is still an answer. */
 export interface CliExit { code: number | null; stderr: string }
@@ -134,20 +143,24 @@ let emptyCwd: string | undefined;
  * gets SIGTERM, then SIGKILL after CLI_KILL_GRACE_MS, and the CliTimeoutError comes when it closes.
  */
 export function makeRunCliProcess(spawnImpl: typeof spawn = spawn): RunCli {
-  return (command, args, stdin, timeoutMs) =>
+  return (command, args, stdin, timeoutMs, signal) =>
     new Promise((resolve, reject) => {
+      if (signal?.aborted) { reject(new CliAbortedError()); return; }
       emptyCwd ??= mkdtempSync(join(tmpdir(), "llm-cairn-self-"));
       const child = spawnImpl(command, args, { cwd: emptyCwd, env: cliChildEnv(), stdio: ["pipe", "pipe", "pipe"] });
       let stdout = "";
       let stderr = "";
       let timedOut = false;
+      let aborted = false;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
-      const timer = setTimeout(() => {
-        timedOut = true;
+      const stop = () => {
         child.kill("SIGTERM");
-        killTimer = setTimeout(() => child.kill("SIGKILL"), CLI_KILL_GRACE_MS);
-      }, timeoutMs);
-      const clearTimers = () => { clearTimeout(timer); if (killTimer) clearTimeout(killTimer); };
+        killTimer ??= setTimeout(() => child.kill("SIGKILL"), CLI_KILL_GRACE_MS);
+      };
+      const timer = setTimeout(() => { timedOut = true; stop(); }, timeoutMs);
+      const onAbort = () => { aborted = true; stop(); };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const clearTimers = () => { clearTimeout(timer); if (killTimer) clearTimeout(killTimer); signal?.removeEventListener("abort", onAbort); };
       child.stdout!.on("data", (chunk) => { stdout += chunk; });
       child.stderr!.on("data", (chunk) => { stderr += chunk; });
       child.on("error", (err) => {
@@ -156,7 +169,8 @@ export function makeRunCliProcess(spawnImpl: typeof spawn = spawn): RunCli {
       });
       child.on("close", (code) => {
         clearTimers();
-        if (timedOut) reject(new CliTimeoutError(command, timeoutMs));
+        if (aborted) reject(new CliAbortedError());
+        else if (timedOut) reject(new CliTimeoutError(command, timeoutMs));
         else if (code === 0) resolve(stdout);
         else reject(new CliExitError(command, code, stdout, stderr));
       });

@@ -105,6 +105,12 @@ describe("loadGatewayConfig", () => {
     });
   });
 
+  it("LLM_CAIRN_HOST is read", () => {
+    expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1 }).host).toBeUndefined();
+    expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_HOST: "127.0.0.1" }).host).toBe("127.0.0.1");
+    expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_HOST: "  " }).host).toBeUndefined();
+  });
+
   it("LLM_CAIRN_SELF=0 turns self off", () => {
     expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_SELF: "0" }).self).toBe(false);
   });

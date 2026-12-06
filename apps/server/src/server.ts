@@ -152,4 +152,7 @@ app.get("/health", liveHandler);
 app.get("/health/live", liveHandler);
 
 const port = config.port;
-app.listen(port, () => console.log(`API listening on http://localhost:${port}`));
+const host = config.host;
+const onListen = () => console.log(`API listening on http://${host ?? "localhost"}:${port}`);
+if (host) app.listen(port, host, onListen);
+else app.listen(port, onListen);

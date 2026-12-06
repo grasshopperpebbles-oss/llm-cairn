@@ -2,7 +2,7 @@ import { OrchestratorError, type ChatMessage, type StreamEvent } from "@grasshop
 import { buildOrchestrator, type KeyBundle } from "../buildOrchestrator.js";
 import { ClaudeAccountError } from "../cli/claudeAccount.js";
 import { CliBusyError, type CliSlots } from "../cli/cliSlots.js";
-import { CliNotFoundError, CliTimeoutError, runCliProcess, runForOutput, stripJsonFence, type CliExit, type RunCli } from "../cli/adapter.js";
+import { CliAbortedError, CliNotFoundError, CliTimeoutError, runCliProcess, runForOutput, stripJsonFence, type CliExit, type RunCli } from "../cli/adapter.js";
 import { CLI_ADAPTERS } from "../cli/registry.js";
 import { flattenMessages, hasImages } from "../normalizeMessages.js";
 import { getKindTarget, type CliTarget, type OpenAICompatibleTarget, type Kind, type KindsConfig } from "./config.js";
@@ -17,6 +17,8 @@ export interface KindDeps {
   runCli?: RunCli;
   /** Shared limit on CLI processes; absent means unlimited. */
   cliSlots?: CliSlots;
+  /** Aborted when the caller leaves: a waiting request never runs, a running CLI is stopped. */
+  signal?: AbortSignal;
   /** HTTP client for openai-compatible targets; tests pass a fake. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
   envKeys: KeyBundle;
@@ -77,9 +79,14 @@ async function runCliKind(kind: Kind, target: CliTarget, req: KindRequest, deps:
   let raw: string;
   let exit: CliExit;
   try {
-    const spawn = () => runForOutput(run(target.path ?? adapter.command, args, adapter.buildStdin(cliReq), Math.max(1, deadline - Date.now())));
-    ({ raw, exit } = await limiterFor(target)(deadline, () => (deps.cliSlots ? deps.cliSlots(deadline, spawn) : spawn())));
+    const signal = deps.signal;
+    const spawn = () => {
+      if (signal?.aborted) throw new CliAbortedError();
+      return runForOutput(run(target.path ?? adapter.command, args, adapter.buildStdin(cliReq), Math.max(1, deadline - Date.now()), signal));
+    };
+    ({ raw, exit } = await limiterFor(target)(deadline, () => (deps.cliSlots ? deps.cliSlots(deadline, spawn, signal) : spawn())));
   } catch (e) {
+    if (e instanceof CliAbortedError) throw new KindError(499, "CLIENT_CLOSED", e.message);
     if (e instanceof CliBusyError) throw new KindError(503, "ENGINE_BUSY", e.message);
     if (e instanceof LimiterTimeoutError || e instanceof CliTimeoutError) throw timedOut(kind, timeoutMs / 1000, where);
     if (e instanceof CliNotFoundError) throw cliNotFound(kind, target.cli);
