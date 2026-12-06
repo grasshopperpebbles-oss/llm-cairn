@@ -6,6 +6,8 @@ describe("classifyClaudeAccountFailure", () => {
     ["Not logged in · Please run /login", "signed_out"],
     ["Invalid API key · Please run /login", "signed_out"],
     ["OAuth token has expired", "signed_out"],
+    ["Failed to authenticate. API Error: 401 OAuth access token has expired. Re-authenticate to continue.", "signed_out"],
+    ["OAuth access token has been revoked", "signed_out"],
     ["Claude AI usage limit reached|1765000000", "usage_limit"],
     ["You've hit your limit · resets 3pm", "usage_limit"],
     ["Claude AI usage limit reached|1765000000 ", "usage_limit"],

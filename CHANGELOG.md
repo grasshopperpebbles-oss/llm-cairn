@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- The claude CLI's "Failed to authenticate … OAuth access token has expired" now answers 503 `ENGINE_ACCOUNT_UNAVAILABLE` (`signed_out`), not a provider error.
+
 ## 0.2.0
 
 For running the gateway on one machine and reaching it from others, and for keeping CLI providers from overloading the machine.

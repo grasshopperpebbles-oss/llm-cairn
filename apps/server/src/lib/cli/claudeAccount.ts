@@ -1,7 +1,7 @@
 /** Why the claude CLI cannot answer for reasons that are the account's, not the request's. */
 export type AccountReason = "signed_out" | "usage_limit";
 
-const SIGNED_OUT = [/please run \/login/i, /invalid api key/i, /oauth token (has )?(expired|revoked)/i, /authentication[_ ]error/i, /credentials? (have |has )?expired/i];
+const SIGNED_OUT = [/please run \/login/i, /invalid api key/i, /oauth (access )?token (has )?(been )?(expired|revoked)/i, /failed to authenticate/i, /authentication[_ ]error/i, /credentials? (have |has )?expired/i];
 // Only the CLI's own account messages: a bare "limit reached" is also how context, output and turn limits read.
 const USAGE_LIMIT = [/usage limit reached/i, /reached your usage limit/i, /hit your (usage )?limit/i, /\b(5-hour|weekly|opus|session) limit reached/i, /out of (extra )?usage/i];
 
