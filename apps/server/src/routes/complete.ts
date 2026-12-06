@@ -3,6 +3,7 @@ import { OrchestratorError, type ModelRegistry } from "@grasshopperpebbles/llm-c
 import { buildOrchestrator, type KeyBundle, type OpenAICompatibleConfig } from "../lib/buildOrchestrator.js";
 import { completeRequestSchema } from "../lib/completeRequestSchema.js";
 import { completeAsSelf, type RunClaude } from "../lib/claudeSelf.js";
+import { ClaudeAccountError } from "../lib/cli/claudeAccount.js";
 import { CliBusyError, type CliSlots } from "../lib/cli/cliSlots.js";
 import type { RunCli } from "../lib/cli/adapter.js";
 import type { KindsConfig } from "../lib/kinds/config.js";
@@ -64,7 +65,7 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
         res.status(200).json(result);
       } catch (e: unknown) {
         if (e instanceof KindError) {
-          res.status(e.status).json({ error: e.message, code: e.code });
+          res.status(e.status).json({ error: e.message, code: e.code, ...(e.details ? { details: e.details } : {}) });
         } else {
           res.status(500).json({ error: e instanceof Error ? e.message : String(e), code: "INTERNAL_ERROR" });
         }
@@ -90,6 +91,10 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
       } catch (e: unknown) {
         if (e instanceof CliBusyError) {
           res.status(503).json({ error: e.message, code: "ENGINE_BUSY" });
+          return;
+        }
+        if (e instanceof ClaudeAccountError) {
+          res.status(503).json({ error: e.message, code: "ENGINE_ACCOUNT_UNAVAILABLE", details: { reason: e.reason } });
           return;
         }
         res.status(502).json({ error: e instanceof Error ? e.message : String(e), code: "PROVIDER_ERROR" });

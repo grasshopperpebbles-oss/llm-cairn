@@ -243,6 +243,16 @@ describe("POST /v1/complete — messages", () => {
     release();
     expect((await first).status).toBe(200);
   });
+  it("answers 503 ENGINE_ACCOUNT_UNAVAILABLE with details.reason", async () => {
+    const runClaude = async (): Promise<string> => JSON.stringify({ type: "result", is_error: true, result: "Please run /login" });
+    const app = express();
+    app.use(express.json({ limit: "8mb" }));
+    app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude }));
+    const r = await post(app, { mode: "claude_only", user: "hi" }, "self");
+    expect(r.status).toBe(503);
+    expect(r.body).toMatchObject({ code: "ENGINE_ACCOUNT_UNAVAILABLE", details: { reason: "signed_out" } });
+  });
   it("self key with mode mock is answered by mock, not the CLI", async () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));

@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { ChatMessage } from "@grasshopperpebbles/llm-cairn";
 import { completeAsSelf, type RunClaude } from "../lib/claudeSelf.js";
 import { CliExitError } from "../lib/cli/adapter.js";
+import { ClaudeAccountError } from "../lib/cli/claudeAccount.js";
 
 /** What the CLI prints with --output-format stream-json: one JSON object per line, the answer in the "result" line. */
 const streamOut = (result: Record<string, unknown>) =>
@@ -101,5 +102,18 @@ describe("completeAsSelf", () => {
   it("a non-zero exit with no envelope fails naming the exit", async () => {
     const run: RunClaude = async () => { throw new CliExitError("claude", 1, "", "Not logged in"); };
     await expect(completeAsSelf({ user: "x" }, run)).rejects.toThrow("claude exited 1: Not logged in");
+  });
+
+  it("an is_error envelope saying \"Please run /login\" throws ClaudeAccountError signed_out", async () => {
+    const err = await completeAsSelf({ user: "x" }, runner(streamOut({ is_error: true, result: "Not logged in · Please run /login" }))).catch((e) => e);
+    expect(err).toBeInstanceOf(ClaudeAccountError);
+    expect(err.reason).toBe("signed_out");
+  });
+
+  it("a non-zero exit whose stderr says usage limit throws ClaudeAccountError usage_limit", async () => {
+    const run: RunClaude = async () => { throw new CliExitError("claude", 1, "", "Claude AI usage limit reached|1765000000"); };
+    const err = await completeAsSelf({ user: "x" }, run).catch((e) => e);
+    expect(err).toBeInstanceOf(ClaudeAccountError);
+    expect(err.reason).toBe("usage_limit");
   });
 });

@@ -1,4 +1,5 @@
 import { flattenMessages } from "../normalizeMessages.js";
+import { ClaudeAccountError, classifyClaudeAccountFailure } from "./claudeAccount.js";
 import { exitError, type CliAdapter, type CliRequest } from "./adapter.js";
 
 /**
@@ -46,8 +47,16 @@ export const claudeAdapter: CliAdapter = {
       }
     }
     // A success envelope is the answer even after a non-zero exit (kept from before); without one, the exit is the error.
-    if (!envelope && exit && exit.code !== 0) throw exitError("claude", exit);
+    if (!envelope && exit && exit.code !== 0) {
+      const reason = classifyClaudeAccountFailure(`${exit.stderr}\n${raw}`);
+      if (reason) throw new ClaudeAccountError(reason, exit.stderr);
+      throw exitError("claude", exit);
+    }
     if (!envelope) throw new Error(`claude printed no result: ${raw.slice(0, 200)}`);
+    if (envelope.is_error) {
+      const reason = classifyClaudeAccountFailure(envelope.result ?? "");
+      if (reason) throw new ClaudeAccountError(reason, envelope.result);
+    }
     if (envelope.is_error) throw new Error(`claude reported an error: ${envelope.result ?? "unknown"}`);
     return {
       text: envelope.result ?? "",

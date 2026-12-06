@@ -86,6 +86,12 @@ describe("POST /v1/complete with a kind (CLI targets)", () => {
     expect(r.body.error).toContain("Not logged in");
   });
 
+  it("answers 503 ENGINE_ACCOUNT_UNAVAILABLE with details.reason", async () => {
+    const r = await self(appWith(kinds, async () => JSON.stringify({ type: "result", is_error: true, result: "Claude AI usage limit reached|1765000000" })), { user: "go", kind: "heavy" });
+    expect(r.status).toBe(503);
+    expect(r.body).toMatchObject({ code: "ENGINE_ACCOUNT_UNAVAILABLE", details: { reason: "usage_limit" } });
+  });
+
   it("a queued call that misses its deadline is 504 and never spawns the CLI", async () => {
     const calls: Call[] = [];
     const k: KindsConfig = { ...kinds, heavy: cli({ maxConcurrency: 1 }) };

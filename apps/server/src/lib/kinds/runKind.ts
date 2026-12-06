@@ -1,5 +1,6 @@
 import { OrchestratorError, type ChatMessage, type StreamEvent } from "@grasshopperpebbles/llm-cairn";
 import { buildOrchestrator, type KeyBundle } from "../buildOrchestrator.js";
+import { ClaudeAccountError } from "../cli/claudeAccount.js";
 import { CliBusyError, type CliSlots } from "../cli/cliSlots.js";
 import { CliNotFoundError, CliTimeoutError, runCliProcess, runForOutput, stripJsonFence, type CliExit, type RunCli } from "../cli/adapter.js";
 import { CLI_ADAPTERS } from "../cli/registry.js";
@@ -91,6 +92,7 @@ async function runCliKind(kind: Kind, target: CliTarget, req: KindRequest, deps:
   try {
     parsed = adapter.parseOutput(raw, cliReq, exit);
   } catch (e) {
+    if (e instanceof ClaudeAccountError) throw new KindError(503, "ENGINE_ACCOUNT_UNAVAILABLE", e.message, { reason: e.reason });
     throw providerError(kind, where, e instanceof Error ? e.message : String(e));
   }
   let text = parsed.text;

@@ -17,6 +17,7 @@ curl http://localhost:3000/v1/complete \
 - On `/v1/stream`, the `self` key does not run the CLI. A `self` request there must send `"mode":"mock"` or a `kind`; anything else gets 400 `INVALID_REQUEST`. A `cli` kind cannot stream and returns 422 `STREAM_UNSUPPORTED`, so streaming needs `mock` or a kind whose target can stream (see [kinds.md](kinds.md)).
 - A kind whose target is `type: "cli"` (`claude`, `codex` or `cursor-agent`) runs that CLI on `/v1/complete`, and only a `self` request may use it.
 - The CLI runs with a filtered environment, so it never sees the gateway's provider keys. It runs from an empty temporary directory.
+- When the `claude` CLI is signed out or at its usage limit, `/v1/complete` answers 503 `ENGINE_ACCOUNT_UNAVAILABLE` with `details.reason` set to `signed_out` or `usage_limit` (for the plain `self` path and for `cli` kinds that run `claude`). The request itself was fine: wait, fix the sign-in or let the limit reset, then send it again.
 - Self requests are not blocked by `LLM_CAIRN_BLOCK_LIVE_API=1`, because they do not call a paid API. (A kind whose target is a paid API is still refused by the block.)
 
 Routes that accept the `self` key: `/v1/complete`, `/v1/stream` (as above) and `/v1/capabilities` (including `/v1/capabilities/:id`). `/v1/research` and `/health/ready` need a real gateway key and return 401 for `self`.
