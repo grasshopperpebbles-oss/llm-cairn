@@ -111,6 +111,18 @@ describe("loadGatewayConfig", () => {
     expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_HOST: "  " }).host).toBeUndefined();
   });
 
+  it("LLM_CAIRN_UPSTREAM_URL is read, unset or blank means off", () => {
+    const base = { LLM_CAIRN_API_KEYS: K1 };
+    expect(loadGatewayConfig(base).upstreamUrl).toBeUndefined();
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_UPSTREAM_URL: "  " }).upstreamUrl).toBeUndefined();
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_UPSTREAM_URL: " http://10.0.0.5:3000/ " }).upstreamUrl).toBe("http://10.0.0.5:3000");
+  });
+
+  it("rejects an LLM_CAIRN_UPSTREAM_URL that is not http(s), naming the variable", () => {
+    expect(() => loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: "not a url" })).toThrowError(/LLM_CAIRN_UPSTREAM_URL/);
+    expect(() => loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: "ftp://x" })).toThrowError(GatewayConfigError);
+  });
+
   it("LLM_CAIRN_SELF=0 turns self off", () => {
     expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_SELF: "0" }).self).toBe(false);
   });

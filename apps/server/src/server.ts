@@ -15,6 +15,8 @@ import { makeServiceAuth } from "./middleware/serviceAuth.js";
 import { makeRequestLog } from "./middleware/requestLog.js";
 import { makeLiveApiGuard } from "./middleware/liveApiGuard.js";
 import { makeCliSlots } from "./lib/cli/cliSlots.js";
+import { makeUpstreamProbe } from "./lib/upstream.js";
+import { makeUpstreamForward } from "./middleware/upstream.js";
 import { loadGatewayConfig, legacyEnvWarning, GatewayConfigError, type GatewayConfig } from "./config.js";
 import { kindsLiveLines, selfStartupLine, liveApiStartupLine, envCompatiblePaidReason } from "./lib/startupLog.js";
 
@@ -111,19 +113,27 @@ if (kinds) {
 console.info(`[config] CLI processes: ${config.maxCli === undefined ? "unlimited" : `at most ${config.maxCli}`}, wait ${config.cliWaitMs} ms for a slot.`);
 const cliSlots = makeCliSlots(config.maxCli, config.cliWaitMs);
 
+// With LLM_CAIRN_UPSTREAM_URL set, /v1/* requests go to that gateway while it is healthy and are served here when
+// it is not. The forward runs after service auth (and the request log), before the live-API guard and the routes.
+const upstreamForward: express.RequestHandler[] = [];
+if (config.upstreamUrl) {
+  console.info(`[config] Upstream: ${config.upstreamUrl} (local fallback)`);
+  upstreamForward.push(makeUpstreamForward({ url: config.upstreamUrl, probe: makeUpstreamProbe(config.upstreamUrl) }));
+}
+
 const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs, cliSlots };
 
-app.use("/v1/complete", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, completeLiveApiGuard);
+app.use("/v1/complete", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/complete", makeCompleteRoute(routeDeps));
 
 // Kind requests on /v1/stream are judged by the same target rules as /v1/complete.
-app.use("/v1/stream", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, completeLiveApiGuard);
+app.use("/v1/stream", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/stream", makeStreamRoute(routeDeps));
 
-app.use("/v1/research", makeServiceAuth(config.apiKeys), requestLog, liveApiGuard);
+app.use("/v1/research", makeServiceAuth(config.apiKeys), requestLog, ...upstreamForward, liveApiGuard);
 app.post("/v1/research", makeResearchRoute(routeDeps));
 
-app.use("/v1/capabilities", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog);
+app.use("/v1/capabilities", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward);
 // Which providers can stream is a property of the objects the gateway constructs, so
 // ask them once at startup; a provider that gains stream() appears in
 // /v1/capabilities with no edit here.

@@ -59,3 +59,16 @@ Errors are JSON: `{"error": "...", "code": "..."}`. Common codes and statuses: `
 ## Streaming
 
 `/v1/stream` takes the same body and returns `text/event-stream`. Only providers that implement streaming can serve it: `openai`, `openai-compatible` and `mock`. Images are not supported when streaming.
+
+## Upstream with local fallback
+
+Set `LLM_CAIRN_UPSTREAM_URL` to another llm-cairn and this gateway becomes a front for it. Each `/v1/*` request is first checked by service auth here, then:
+
+- When the upstream is healthy, the request goes to it: the method, path and query, `Authorization` (or `X-Service-Key`), `Content-Type` and the JSON body. Its status, `Content-Type` and body come back unchanged and stream as they arrive, so `/v1/stream` answers stay SSE. Any status the upstream sends is final, including `503 ENGINE_BUSY` and `503 ENGINE_ACCOUNT_UNAVAILABLE`; it is never retried here. A caller that disconnects cancels the upstream request.
+- When it is not, this gateway serves the request itself, exactly as it would without the setting.
+
+Healthy means `GET <url>/health` answered `200` with `"ok": true` and `"service": "llm-cairn"` within 2 seconds. The result is kept for 10 seconds. A request that cannot reach the upstream at all (connection refused or dropped before any answer) is served here and the upstream counts as down for the next 10 seconds.
+
+The caller's key is passed on as is, so it must be valid on the upstream too. The `self` key is accepted only from loopback, so it works upstream only when the upstream URL is itself a loopback address (for example a tunnel to it).
+
+At startup the gateway prints `[config] Upstream: <url> (local fallback)`.

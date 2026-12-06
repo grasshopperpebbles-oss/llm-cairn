@@ -22,6 +22,8 @@ export interface GatewayConfig {
   port: number;
   /** Address to listen on (LLM_CAIRN_HOST); undefined means all interfaces. */
   host: string | undefined;
+  /** Another llm-cairn to pass /v1/* requests to while it is healthy (LLM_CAIRN_UPSTREAM_URL); undefined means off. */
+  upstreamUrl: string | undefined;
 }
 
 export class GatewayConfigError extends Error {
@@ -87,6 +89,17 @@ function parseInteger(name: string, raw: string | undefined, fallback: number, m
   return n;
 }
 
+function parseUpstreamUrl(raw: string | undefined): string | undefined {
+  const t = raw?.trim();
+  if (!t) return undefined;
+  let u: URL | undefined;
+  try { u = new URL(t); } catch { u = undefined; }
+  if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) {
+    throw new GatewayConfigError(`LLM_CAIRN_UPSTREAM_URL must be an http:// or https:// URL.`);
+  }
+  return t.replace(/\/+$/, "");
+}
+
 const LEGACY_PREFIX = "LLM_ENGINE_";
 const LEGACY_REPLACEMENTS: Record<string, string> = {
   LLM_ENGINE_SERVICE_KEY: "LLM_CAIRN_API_KEYS",
@@ -124,5 +137,6 @@ export function loadGatewayConfig(env: Record<string, string | undefined>): Gate
     defaultTimeoutMs: parseInteger("DEFAULT_TIMEOUT_MS", env.DEFAULT_TIMEOUT_MS, 30_000, 1),
     port: parseInteger("PORT", env.PORT, 3000, 1, 65535),
     host: env.LLM_CAIRN_HOST?.trim() || undefined,
+    upstreamUrl: parseUpstreamUrl(env.LLM_CAIRN_UPSTREAM_URL),
   };
 }
