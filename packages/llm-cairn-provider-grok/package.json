@@ -1,6 +1,6 @@
 {
   "name": "@grasshopperpebbles/llm-cairn-provider-grok",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Grok (xAI) provider for @grasshopperpebbles/llm-cairn — OpenAI-compatible API via xAI base URL.",
   "type": "module",
   "main": "./dist/index.cjs",

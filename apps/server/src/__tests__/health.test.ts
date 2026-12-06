@@ -15,7 +15,6 @@ describe("GET /health", () => {
     expect(r.status).toBe(200);
     expect(r.body.ok).toBe(true);
     expect(r.body.version).toBe(pkgVersion);
-    expect(r.body.version).toBe("0.1.0");
   });
 
   it("returns ok, service llm-cairn and the version", async () => {

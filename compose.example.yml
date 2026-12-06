@@ -1,6 +1,6 @@
 services:
   llm-cairn:
-    image: ghcr.io/grasshopperpebbles-oss/llm-cairn:0.1.0
+    image: ghcr.io/grasshopperpebbles-oss/llm-cairn:0.2.0
     # Build from this checkout instead of pulling: docker compose -f compose.example.yml up --build
     build: .
     restart: unless-stopped

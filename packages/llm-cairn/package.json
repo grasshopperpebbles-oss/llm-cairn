@@ -1,6 +1,6 @@
 {
   "name": "@grasshopperpebbles/llm-cairn",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Stateless LLM gateway: mode-based provider selection + research() with web-search-grounded structured output. Node and Electron main only.",
   "type": "module",
   "main": "./dist/index.cjs",

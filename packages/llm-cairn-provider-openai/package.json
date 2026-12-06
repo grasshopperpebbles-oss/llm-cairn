@@ -1,6 +1,6 @@
 {
   "name": "@grasshopperpebbles/llm-cairn-provider-openai",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenAI provider for @grasshopperpebbles/llm-cairn (generate + webSearch via Responses-API web_search_preview).",
   "type": "module",
   "main": "./dist/index.cjs",

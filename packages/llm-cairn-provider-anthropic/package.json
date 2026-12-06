@@ -1,6 +1,6 @@
 {
   "name": "@grasshopperpebbles/llm-cairn-provider-anthropic",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Anthropic provider for @grasshopperpebbles/llm-cairn (generate + webSearch).",
   "type": "module",
   "main": "./dist/index.cjs",
