@@ -219,3 +219,49 @@ describe("serviceAuth self: browser and DNS-rebinding checks", () => {
     expect(actual.status).toBe(401);
   });
 });
+
+describe("serviceAuth self: extra Host names (LLM_CAIRN_SELF_HOSTS)", () => {
+  function selfApp(selfHosts?: string[]) {
+    const app = express();
+    app.use(makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true, selfHosts }));
+    app.get("/protected", (_req, res) => res.json({ self: res.locals.selfMode === true }));
+    return app;
+  }
+  const getSelf = async (app: express.Express, host: string) => (await serve(app)).get("/protected").set("Authorization", "Bearer self").set("Host", host);
+
+  it("unset: a container host name is refused, as before", async () => {
+    expect((await getSelf(selfApp(), "host.containers.test:3000")).status).toBe(401);
+    expect((await getSelf(selfApp([]), "host.containers.test:3000")).status).toBe(401);
+  });
+
+  it("set: a listed Host is accepted from a loopback socket, with or without a port, any case", async () => {
+    const app = selfApp(["host.containers.test"]);
+    expect((await getSelf(app, "host.containers.test:3000")).status).toBe(200);
+    expect((await getSelf(app, "HOST.containers.test")).status).toBe(200);
+    expect((await getSelf(app, "localhost:3000")).status).toBe(200);
+  });
+
+  it("set: a Host not on the list is still refused", async () => {
+    const app = selfApp(["host.containers.test"]);
+    expect((await getSelf(app, "evil.example:3000")).status).toBe(401);
+    expect((await getSelf(app, "host.containers.test.evil.example")).status).toBe(401);
+  });
+
+  it("set: proxy headers and browser checks still refuse", async () => {
+    const app = selfApp(["host.containers.test"]);
+    const s = await serve(app);
+    expect((await s.get("/protected").set("Authorization", "Bearer self").set("Host", "host.containers.test").set("X-Forwarded-For", "1.2.3.4")).status).toBe(401);
+    expect((await s.get("/protected").set("Authorization", "Bearer self").set("Host", "host.containers.test").set("Origin", "http://host.containers.test")).status).toBe(401);
+    expect((await s.get("/protected").set("Authorization", "Bearer self").set("Host", "host.containers.test").set("Sec-Fetch-Site", "cross-site")).status).toBe(401);
+  });
+
+  it("set: the socket must still be loopback", async () => {
+    const req = { header: (n: string) => (n.toLowerCase() === "authorization" ? "Bearer self" : n.toLowerCase() === "host" ? "host.containers.test:3000" : undefined), headers: { host: "host.containers.test:3000", authorization: "Bearer self" }, socket: { remoteAddress: "192.168.65.1" } };
+    let status = 0;
+    const res = { locals: {} as Record<string, unknown>, status(c: number) { status = c; return this; }, json() { return this; } };
+    let passed = false;
+    makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true, selfHosts: ["host.containers.test"] })(req as never, res as never, () => { passed = true; });
+    expect(passed).toBe(false);
+    expect(status).toBe(401);
+  });
+});

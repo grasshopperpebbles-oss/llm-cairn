@@ -245,6 +245,31 @@ describe("POST /v1/complete — messages", () => {
     release();
     expect((await first).status).toBe(200);
   });
+  it("a self request's time waiting for a slot comes out of its timeoutMs", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const timeouts: Record<string, number> = {};
+    const runClaude = async (_a: string[], input: string, timeoutMs: number): Promise<string> => {
+      const user = JSON.parse(input.trim()).message.content.at(-1).text as string;
+      timeouts[user] = timeoutMs;
+      if (user === "one") await held;
+      return JSON.stringify({ type: "result", result: "ok" });
+    };
+    const app = express();
+    app.use(express.json({ limit: "8mb" }));
+    app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 60_000) }));
+    const first = post(app, { mode: "claude_only", user: "one", timeoutMs: 5000 }, "self");
+    await new Promise((r) => setTimeout(r, 30));
+    const second = post(app, { mode: "claude_only", user: "two", timeoutMs: 2000 }, "self");
+    await new Promise((r) => setTimeout(r, 400));
+    release();
+    expect((await first).status).toBe(200);
+    expect((await second).status).toBe(200);
+    expect(timeouts.one).toBeGreaterThan(4800);
+    expect(timeouts.two).toBeGreaterThan(0);
+    expect(timeouts.two).toBeLessThanOrEqual(2000 - 350);
+  });
   it("kills the CLI when the caller disconnects", async () => {
     const seen: { aborted: boolean; calls: number } = { aborted: false, calls: 0 };
     const runClaude = (_a: string[], input: string, _t: number, signal?: AbortSignal): Promise<string> => {

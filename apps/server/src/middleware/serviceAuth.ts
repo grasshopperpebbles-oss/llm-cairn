@@ -16,6 +16,12 @@ export interface ServiceAuthOptions {
    * localhost, 127.0.0.1 or [::1] (DNS rebinding) all give 401.
    */
   allowSelf?: boolean;
+  /**
+   * Extra Host names (lowercase, no port) the "self" Host check accepts besides the loopback names, for callers in a
+   * container that reach this machine by the container runtime's name for the host (LLM_CAIRN_SELF_HOSTS). Every other check
+   * still applies: the socket must be loopback, no proxy headers, and the Origin must still be a loopback name.
+   */
+  selfHosts?: string[];
 }
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -42,13 +48,15 @@ function isLoopbackOrigin(origin: string): boolean {
  * alone proves nothing: refuse a non-loopback Origin, a Sec-Fetch-Site other than same-origin/none, and a Host that
  * is not a loopback name (DNS rebinding points an attacker's name at 127.0.0.1).
  */
-function selfBrowserChecksPass(req: Request): boolean {
+function selfBrowserChecksPass(req: Request, extraHosts: ReadonlySet<string>): boolean {
   const origin = req.header("origin");
   if (origin !== undefined && !isLoopbackOrigin(origin)) return false;
   const site = req.header("sec-fetch-site");
   if (site !== undefined && site !== "same-origin" && site !== "none") return false;
   const host = req.header("host");
-  return host !== undefined && LOOPBACK_HOSTNAMES.has(hostnameOf(host));
+  if (host === undefined) return false;
+  const name = hostnameOf(host);
+  return LOOPBACK_HOSTNAMES.has(name) || extraHosts.has(name);
 }
 
 function callerName(k: ApiKey): string {
@@ -57,6 +65,7 @@ function callerName(k: ApiKey): string {
 
 export function makeServiceAuth(keys: ApiKey[], options: ServiceAuthOptions = {}) {
   const usable = keys.filter((k) => k.key.length >= 32);
+  const extraSelfHosts = new Set((options.selfHosts ?? []).map((h) => h.toLowerCase()));
   return function serviceAuth(req: Request, res: Response, next: NextFunction): void {
     if (usable.length === 0) {
       res.status(401).json({
@@ -87,7 +96,7 @@ export function makeServiceAuth(keys: ApiKey[], options: ServiceAuthOptions = {}
     if (candidate === "self") {
       // Header names are lowercased by Node; presence counts even when the value is empty.
       const forwarded = PROXY_HEADERS.some((h) => h in req.headers);
-      if (options.allowSelf && !forwarded && LOOPBACK.has(req.socket.remoteAddress ?? "") && selfBrowserChecksPass(req)) {
+      if (options.allowSelf && !forwarded && LOOPBACK.has(req.socket.remoteAddress ?? "") && selfBrowserChecksPass(req, extraSelfHosts)) {
         res.locals.selfMode = true;
         res.locals.caller = "self";
         next();

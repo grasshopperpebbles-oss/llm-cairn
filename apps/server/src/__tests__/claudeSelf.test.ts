@@ -116,4 +116,27 @@ describe("completeAsSelf", () => {
     expect(err).toBeInstanceOf(ClaudeAccountError);
     expect(err.reason).toBe("usage_limit");
   });
+
+  it("a non-zero exit is not an account failure because an assistant message mentions a usage limit", async () => {
+    const stdout = [
+      JSON.stringify({ type: "system", subtype: "init" }),
+      JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Your plan has a usage limit reached at noon; you hit your limit." }] } }),
+    ].join("\n");
+    const run: RunClaude = async () => { throw new CliExitError("claude", 1, stdout, ""); };
+    const err = await completeAsSelf({ user: "x" }, run).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ClaudeAccountError);
+  });
+
+  it("a non-zero exit whose plain stdout says usage limit is still an account failure", async () => {
+    const run: RunClaude = async () => { throw new CliExitError("claude", 1, "Claude AI usage limit reached|1765000000\n", ""); };
+    const err = await completeAsSelf({ user: "x" }, run).catch((e) => e);
+    expect(err).toBeInstanceOf(ClaudeAccountError);
+  });
+
+  it("an is_error envelope about a context limit is an ordinary error", async () => {
+    const err = await completeAsSelf({ user: "x" }, runner(streamOut({ is_error: true, result: "Context limit reached" }))).catch((e) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(ClaudeAccountError);
+  });
 });

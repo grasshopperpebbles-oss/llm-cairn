@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { kindsLiveLines, selfStartupLine, liveApiStartupLine } from "../lib/startupLog.js";
+import { kindsLiveLines, selfStartupLine, selfHostsStartupLine, liveApiStartupLine } from "../lib/startupLog.js";
 import type { KindsConfig } from "../lib/kinds/config.js";
 
 const LOCAL: KindsConfig = {
@@ -13,6 +13,15 @@ describe("startup self line", () => {
   });
   it("with kinds: only requests without a kind run on the claude CLI", () => {
     expect(selfStartupLine(true)).toBe('[config] "self" key enabled for /v1/complete, /v1/stream and /v1/capabilities: loopback only, development only. Requests without a kind are answered by the local claude CLI; kind requests go to the target the kinds file maps them to. Set LLM_CAIRN_SELF=0 to turn it off.');
+  });
+});
+
+describe("startup self hosts line", () => {
+  it("names the extra Host names and says the socket must still be loopback", () => {
+    expect(selfHostsStartupLine(["host.containers.test"])).toBe('[config] "self" also accepted with Host host.containers.test (LLM_CAIRN_SELF_HOSTS); the connection must still come from loopback.');
+  });
+  it("is empty when no extra names are set", () => {
+    expect(selfHostsStartupLine([])).toBeUndefined();
   });
 });
 

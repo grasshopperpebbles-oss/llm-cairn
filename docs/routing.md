@@ -67,8 +67,10 @@ Set `LLM_CAIRN_UPSTREAM_URL` to another llm-cairn and this gateway becomes a fro
 - When the upstream is healthy, the request goes to it: the method, path and query, `Authorization` (or `X-Service-Key`), `Content-Type` and the JSON body. Its status, `Content-Type` and body come back unchanged and stream as they arrive, so `/v1/stream` answers stay SSE. Any status the upstream sends is final, including `503 ENGINE_BUSY` and `503 ENGINE_ACCOUNT_UNAVAILABLE`; it is never retried here. A caller that disconnects cancels the upstream request.
 - When it is not, this gateway serves the request itself, exactly as it would without the setting.
 
-Healthy means `GET <url>/health` answered `200` with `"ok": true` and `"service": "llm-cairn"` within 2 seconds. The result is kept for 10 seconds. A request that cannot reach the upstream at all (connection refused or dropped before any answer) is served here and the upstream counts as down for the next 10 seconds.
+Healthy means `GET <url>/health` answered `200` with `"ok": true` and `"service": "llm-cairn"` within 2 seconds. The result is kept for 10 seconds. A request that cannot reach the upstream at all (connection refused, reset or dropped before any answer, or the name does not resolve) is served here and the upstream counts as down for the next 10 seconds. Any other failure before the upstream answers is not served here, because the request may still be running upstream: the caller gets `502` with code `UPSTREAM_ERROR`.
 
-The caller's key is passed on as is, so it must be valid on the upstream too. The `self` key is accepted only from loopback, so it works upstream only when the upstream URL is itself a loopback address (for example a tunnel to it).
+The forward sets no time limit of its own on the upstream's answer; the upstream's own timeouts end a request. Each forwarded request carries `X-LLM-Cairn-Forwarded: 1`, and a request that arrives with that header is always served where it arrives, so an upstream URL that points back at the same gateway (or a chain of them) cannot loop.
+
+The caller's key is passed on as is, so it must be valid on the upstream too. The `self` key is accepted only from loopback, so it works upstream only when the upstream URL is itself a loopback address (for example a tunnel to it). The forward sends the upstream's own host as `Host`, so `LLM_CAIRN_SELF_HOSTS` is not needed on the upstream for that.
 
 At startup the gateway prints `[config] Upstream: <url> (local fallback)`.

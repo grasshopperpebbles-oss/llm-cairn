@@ -102,6 +102,7 @@ describe("loadGatewayConfig", () => {
   it("defaults: self on, guard off, 60s self timeout, port 3000", () => {
     expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1 })).toEqual({
       apiKeys: [{ key: K1 }], blockLiveApi: false, self: true, selfTimeoutMs: 60000, maxCli: undefined, cliWaitMs: 60000, defaultTimeoutMs: 30000, port: 3000,
+      host: undefined, upstreamUrl: undefined, selfHosts: [],
     });
   });
 
@@ -121,6 +122,31 @@ describe("loadGatewayConfig", () => {
   it("rejects an LLM_CAIRN_UPSTREAM_URL that is not http(s), naming the variable", () => {
     expect(() => loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: "not a url" })).toThrowError(/LLM_CAIRN_UPSTREAM_URL/);
     expect(() => loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: "ftp://x" })).toThrowError(GatewayConfigError);
+  });
+
+  it("rejects an LLM_CAIRN_UPSTREAM_URL with credentials, a query or a fragment, without printing it", () => {
+    for (const bad of ["http://user:secretpw@10.0.0.5:3000", "http://user@10.0.0.5:3000", "http://10.0.0.5:3000/?a=1", "http://10.0.0.5:3000/#x"]) {
+      let err: unknown;
+      try { loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: bad }); } catch (e) { err = e; }
+      expect(err).toBeInstanceOf(GatewayConfigError);
+      expect((err as Error).message).toMatch(/LLM_CAIRN_UPSTREAM_URL/);
+      expect((err as Error).message).not.toContain("secretpw");
+    }
+  });
+
+  it("keeps an LLM_CAIRN_UPSTREAM_URL path, trailing slashes dropped", () => {
+    expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_UPSTREAM_URL: "https://gw.example/llm/" }).upstreamUrl).toBe("https://gw.example/llm");
+  });
+
+  it("LLM_CAIRN_SELF_HOSTS is read as lowercase host names; unset or blank means none", () => {
+    const base = { LLM_CAIRN_API_KEYS: K1 };
+    expect(loadGatewayConfig(base).selfHosts).toEqual([]);
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_SELF_HOSTS: " " }).selfHosts).toEqual([]);
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_SELF_HOSTS: " Host.Containers.Test , ,gateway.internal" }).selfHosts).toEqual(["host.containers.test", "gateway.internal"]);
+  });
+
+  it.each(["host.containers.test:3000", "http://host.containers.test", "a b", "x/y"])("rejects LLM_CAIRN_SELF_HOSTS entry %j", (bad) => {
+    expect(() => loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, LLM_CAIRN_SELF_HOSTS: bad })).toThrowError(/LLM_CAIRN_SELF_HOSTS/);
   });
 
   it("LLM_CAIRN_SELF=0 turns self off", () => {

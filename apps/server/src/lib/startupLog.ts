@@ -7,6 +7,12 @@ export function selfStartupLine(kindsLoaded: boolean): string {
     : '[config] "self" key enabled for /v1/complete, /v1/stream and /v1/capabilities: loopback only, development only (answered by the local claude CLI). Set LLM_CAIRN_SELF=0 to turn it off.';
 }
 
+/** The line printed when LLM_CAIRN_SELF_HOSTS adds Host names to the "self" check; undefined when it adds none. */
+export function selfHostsStartupLine(selfHosts: string[]): string | undefined {
+  if (selfHosts.length === 0) return undefined;
+  return `[config] "self" also accepted with Host ${selfHosts.join(", ")} (LLM_CAIRN_SELF_HOSTS); the connection must still come from loopback.`;
+}
+
 export interface StartupLine { level: "info" | "warn"; line: string }
 
 /** One line per kind whose target is paid: LIVE when the guard is off (the default), a WARNING (requests will be refused) when LLM_CAIRN_BLOCK_LIVE_API=1. */

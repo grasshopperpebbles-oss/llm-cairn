@@ -60,7 +60,13 @@ export class CliAbortedError extends Error {
 export type RunCli = (command: string, args: string[], stdin: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
 
 /** How the CLI exited, passed to `parseOutput` so the adapter decides whether a non-zero exit is still an answer. */
-export interface CliExit { code: number | null; stderr: string }
+export interface CliExit {
+  code: number | null;
+  /** What the CLI said: its stderr tail, or the start of stdout when stderr was empty (see exitDetail). */
+  stderr: string;
+  /** The stderr tail alone, never stdout. Set by runForOutput. */
+  stderrOnly?: string;
+}
 
 const DETAIL_CHARS = 300;
 
@@ -91,7 +97,7 @@ export async function runForOutput(p: Promise<string>): Promise<{ raw: string; e
   try {
     return { raw: await p, exit: { code: 0, stderr: "" } };
   } catch (e) {
-    if (e instanceof CliExitError) return { raw: e.stdout, exit: { code: e.code, stderr: exitDetail(e.stdout, e.stderr) } };
+    if (e instanceof CliExitError) return { raw: e.stdout, exit: { code: e.code, stderr: exitDetail(e.stdout, e.stderr), stderrOnly: stderrTail(e.stderr) } };
     throw e;
   }
 }

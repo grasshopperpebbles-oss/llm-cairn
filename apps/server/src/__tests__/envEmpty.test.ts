@@ -13,13 +13,13 @@ describe("empty environment values count as unset", () => {
     vi.stubEnv("CLAUDE_CLI_PATH", "");
     const { runClaudeCli } = await import("../lib/claudeSelf.js");
     await runClaudeCli([], "", 1000);
-    expect(runCliProcess).toHaveBeenCalledWith("claude", [], "", 1000);
+    expect(runCliProcess).toHaveBeenCalledWith("claude", [], "", 1000, undefined);
   });
 
   it("CLAUDE_CLI_PATH set is used", async () => {
     vi.stubEnv("CLAUDE_CLI_PATH", "/opt/bin/claude");
     const { runClaudeCli } = await import("../lib/claudeSelf.js");
     await runClaudeCli([], "", 1000);
-    expect(runCliProcess).toHaveBeenCalledWith("/opt/bin/claude", [], "", 1000);
+    expect(runCliProcess).toHaveBeenCalledWith("/opt/bin/claude", [], "", 1000, undefined);
   });
 });

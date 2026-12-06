@@ -93,9 +93,9 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
     // mock is answered by the mock provider even for the self key, never by the CLI.
     if (res.locals.selfMode === true && rest.mode !== "mock") {
       try {
-        const selfReq = { ...orchestratorReq, messages: rest.messages };
-        const run = () => completeAsSelf(selfReq, deps.runClaude, deps.selfTimeoutMs, signal);
         const deadline = Date.now() + (rest.timeoutMs ?? deps.selfTimeoutMs ?? 60_000);
+        // The time spent waiting for a slot comes out of the request's budget, as it does for kinds.
+        const run = () => completeAsSelf({ ...orchestratorReq, messages: rest.messages, timeoutMs: Math.max(1, deadline - Date.now()) }, deps.runClaude, deps.selfTimeoutMs, signal);
         res.status(200).json(await (deps.cliSlots ? deps.cliSlots(deadline, run, signal) : run()));
       } catch (e: unknown) {
         if (signal.aborted) return;

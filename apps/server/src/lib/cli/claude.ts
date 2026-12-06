@@ -21,6 +21,26 @@ function userMessage(req: CliRequest): string {
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
+/**
+ * The stdout that can carry an account message after a failed run: lines that are not JSON (a sign-in screen) and the
+ * CLI's own "result" and "system" lines. Assistant and user messages are left out, so a model's words about usage
+ * limits never read as the account being at its limit.
+ */
+function accountText(raw: string): string {
+  return raw
+    .split("\n")
+    .filter((line) => {
+      if (!line.trim()) return false;
+      try {
+        const type = (JSON.parse(line) as { type?: unknown } | null)?.type;
+        return type === "result" || type === "system";
+      } catch {
+        return true;
+      }
+    })
+    .join("\n");
+}
+
 type Envelope = { type?: string; result?: string; is_error?: boolean; usage?: { input_tokens?: number; output_tokens?: number }; modelUsage?: Record<string, unknown> };
 
 export const claudeAdapter: CliAdapter = {
@@ -48,7 +68,7 @@ export const claudeAdapter: CliAdapter = {
     }
     // A success envelope is the answer even after a non-zero exit (kept from before); without one, the exit is the error.
     if (!envelope && exit && exit.code !== 0) {
-      const reason = classifyClaudeAccountFailure(`${exit.stderr}\n${raw}`);
+      const reason = classifyClaudeAccountFailure(`${exit.stderrOnly ?? exit.stderr}\n${accountText(raw)}`);
       if (reason) throw new ClaudeAccountError(reason, exit.stderr);
       throw exitError("claude", exit);
     }

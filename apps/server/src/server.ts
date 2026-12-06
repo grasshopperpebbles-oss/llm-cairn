@@ -18,7 +18,7 @@ import { makeCliSlots } from "./lib/cli/cliSlots.js";
 import { makeUpstreamProbe } from "./lib/upstream.js";
 import { makeUpstreamForward } from "./middleware/upstream.js";
 import { loadGatewayConfig, legacyEnvWarning, GatewayConfigError, type GatewayConfig } from "./config.js";
-import { kindsLiveLines, selfStartupLine, liveApiStartupLine, envCompatiblePaidReason } from "./lib/startupLog.js";
+import { kindsLiveLines, selfStartupLine, selfHostsStartupLine, liveApiStartupLine, envCompatiblePaidReason } from "./lib/startupLog.js";
 
 const requestLog = makeRequestLog();
 const app = express();
@@ -93,7 +93,11 @@ if (kindsPath) {
   console.info("[config] Kinds: not configured (LLM_KINDS_PATH unset).");
 }
 
-if (config.self) console.info(selfStartupLine(Boolean(kinds)));
+if (config.self) {
+  console.info(selfStartupLine(Boolean(kinds)));
+  const hostsLine = selfHostsStartupLine(config.selfHosts);
+  if (hostsLine) console.info(hostsLine);
+}
 
 // Paid provider APIs are allowed unless LLM_CAIRN_BLOCK_LIVE_API=1. With the guard on, the self key, mock mode, and a
 // router request with no cloud key still work. A cloud key makes router failover billable.
@@ -121,19 +125,21 @@ if (config.upstreamUrl) {
   upstreamForward.push(makeUpstreamForward({ url: config.upstreamUrl, probe: makeUpstreamProbe(config.upstreamUrl) }));
 }
 
+const selfAuthOptions = { allowSelf: config.self, selfHosts: config.selfHosts };
+
 const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs, cliSlots };
 
-app.use("/v1/complete", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward, completeLiveApiGuard);
+app.use("/v1/complete", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/complete", makeCompleteRoute(routeDeps));
 
 // Kind requests on /v1/stream are judged by the same target rules as /v1/complete.
-app.use("/v1/stream", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward, completeLiveApiGuard);
+app.use("/v1/stream", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/stream", makeStreamRoute(routeDeps));
 
 app.use("/v1/research", makeServiceAuth(config.apiKeys), requestLog, ...upstreamForward, liveApiGuard);
 app.post("/v1/research", makeResearchRoute(routeDeps));
 
-app.use("/v1/capabilities", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, ...upstreamForward);
+app.use("/v1/capabilities", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward);
 // Which providers can stream is a property of the objects the gateway constructs, so
 // ask them once at startup; a provider that gains stream() appears in
 // /v1/capabilities with no edit here.

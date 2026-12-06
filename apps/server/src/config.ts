@@ -24,6 +24,8 @@ export interface GatewayConfig {
   host: string | undefined;
   /** Another llm-cairn to pass /v1/* requests to while it is healthy (LLM_CAIRN_UPSTREAM_URL); undefined means off. */
   upstreamUrl: string | undefined;
+  /** Extra Host names (lowercase, no port) the "self" key's Host check accepts (LLM_CAIRN_SELF_HOSTS); empty means none. */
+  selfHosts: string[];
 }
 
 export class GatewayConfigError extends Error {
@@ -97,7 +99,24 @@ function parseUpstreamUrl(raw: string | undefined): string | undefined {
   if (!u || (u.protocol !== "http:" && u.protocol !== "https:")) {
     throw new GatewayConfigError(`LLM_CAIRN_UPSTREAM_URL must be an http:// or https:// URL.`);
   }
-  return t.replace(/\/+$/, "");
+  // fetch refuses a URL with credentials, and a query or fragment would break "<url>/health". Never echo the value.
+  if (u.username || u.password || u.search || u.hash || t.includes("?") || t.includes("#")) {
+    throw new GatewayConfigError(`LLM_CAIRN_UPSTREAM_URL must not contain a user name, password, query or fragment.`);
+  }
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, "");
+}
+
+const HOST_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/;
+
+/** Comma-separated host names, no port or scheme. Lowercased; empty entries skipped. */
+function parseSelfHosts(raw: string | undefined): string[] {
+  const names = (raw ?? "").split(",").map((t) => t.trim().toLowerCase()).filter((t) => t !== "");
+  for (const [i, name] of names.entries()) {
+    if (!HOST_NAME.test(name)) {
+      throw new GatewayConfigError(`LLM_CAIRN_SELF_HOSTS entry ${i + 1} must be a plain host name with no port or scheme (got "${name}").`);
+    }
+  }
+  return names;
 }
 
 const LEGACY_PREFIX = "LLM_ENGINE_";
@@ -138,5 +157,6 @@ export function loadGatewayConfig(env: Record<string, string | undefined>): Gate
     port: parseInteger("PORT", env.PORT, 3000, 1, 65535),
     host: env.LLM_CAIRN_HOST?.trim() || undefined,
     upstreamUrl: parseUpstreamUrl(env.LLM_CAIRN_UPSTREAM_URL),
+    selfHosts: parseSelfHosts(env.LLM_CAIRN_SELF_HOSTS),
   };
 }

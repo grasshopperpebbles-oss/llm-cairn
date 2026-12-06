@@ -2,7 +2,8 @@
 export type AccountReason = "signed_out" | "usage_limit";
 
 const SIGNED_OUT = [/please run \/login/i, /invalid api key/i, /oauth token (has )?(expired|revoked)/i, /authentication[_ ]error/i, /credentials? (have |has )?expired/i];
-const USAGE_LIMIT = [/usage limit/i, /hit your limit/i, /limit reached/i, /out of (extra )?usage/i];
+// Only the CLI's own account messages: a bare "limit reached" is also how context, output and turn limits read.
+const USAGE_LIMIT = [/usage limit reached/i, /reached your usage limit/i, /hit your (usage )?limit/i, /\b(5-hour|weekly|opus|session) limit reached/i, /out of (extra )?usage/i];
 
 /** Reads text the claude CLI printed on failure. Returns null when it is an ordinary error. */
 export function classifyClaudeAccountFailure(text: string): AccountReason | null {
