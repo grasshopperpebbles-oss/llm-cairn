@@ -6,6 +6,7 @@ import { makeCompleteRoute } from "../routes/complete.js";
 import { CliNotFoundError, CliTimeoutError, type RunCli } from "../lib/cli/adapter.js";
 import type { KindsConfig, CliTarget } from "../lib/kinds/config.js";
 import { runKind } from "../lib/kinds/runKind.js";
+import { makeCliSlots } from "../lib/cli/cliSlots.js";
 
 const KEY = "k".repeat(32);
 
@@ -184,5 +185,29 @@ describe("queue wait counts toward the kind timeout", () => {
     expect(seen[0]).toBe(60000);
     expect(seen[1]).toBeGreaterThanOrEqual(49000);
     expect(seen[1]).toBeLessThanOrEqual(50000);
+  });
+});
+
+describe("shared CLI limit", () => {
+  it("a cli kind and a self request share the same limit", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const runCli: RunCli = async () => { await held; return streamOut("done"); };
+    const runClaude = async (): Promise<string> => { throw new Error("must not start: the slot is taken"); };
+    const app = express();
+    app.use(express.json({ limit: "8mb" }));
+    app.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds: { heavy: cli() }, runCli, runClaude, cliSlots: makeCliSlots(1, 20) }));
+    const agent = await serve(app);
+    const first = agent.post("/v1/complete").set("Authorization", "Bearer self").send({ user: "go", kind: "heavy" }).then((r) => r);
+    await new Promise((r) => setTimeout(r, 30));
+    const plain = await agent.post("/v1/complete").set("Authorization", "Bearer self").send({ mode: "claude_only", user: "hi" });
+    expect(plain.status).toBe(503);
+    expect(plain.body.code).toBe("ENGINE_BUSY");
+    const kind = await agent.post("/v1/complete").set("Authorization", "Bearer self").send({ user: "go", kind: "heavy" });
+    expect(kind.status).toBe(503);
+    expect(kind.body.code).toBe("ENGINE_BUSY");
+    release();
+    expect((await first).status).toBe(200);
   });
 });

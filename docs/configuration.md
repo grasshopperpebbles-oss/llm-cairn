@@ -10,6 +10,8 @@ The gateway reads environment variables. The native server loads them from `./.e
 | `LLM_CAIRN_BLOCK_LIVE_API` | `0` | `1`, `true`, `yes` or `on` refuses paid provider APIs with a 403 (`LIVE_API_BLOCKED`). Mock mode and the `self` key still work. A router request is refused when a cloud key is set in the environment or sent in the body, or when the `OPENAI_COMPATIBLE_*` endpoint counts as paid (it has an API key, or its host is not local; the same rule kinds use). A local, keyless OpenAI-compatible endpoint still works. A cost-safety switch for development. |
 | `LLM_CAIRN_SELF` | on | See [self-mode.md](self-mode.md). Set `0` before deploying. The image sets it to `0`. |
 | `LLM_CAIRN_SELF_TIMEOUT_MS` | `60000` | Timeout for a `self` request that sends no `timeoutMs`. |
+| `LLM_CAIRN_MAX_CLI` | unlimited | Most CLI processes running at once, shared by the `self` key and every CLI kind (each kind's own `maxConcurrency` still applies inside it). Unset or `0` means unlimited. |
+| `LLM_CAIRN_CLI_WAIT_MS` | `60000` | How long a request waits for a free CLI slot. Past that the gateway answers `503` with code `ENGINE_BUSY` and never starts the process. |
 | `PORT` | `3000` | Listen port (1 to 65535). |
 | `DEFAULT_TIMEOUT_MS` | `30000` | Default provider timeout. Ollama and OpenAI-compatible calls get a longer floor to allow a cold model load. |
 

@@ -3,6 +3,7 @@ import express from "express";
 import { serve } from "./helpers/serve.js";
 import { makeServiceAuth } from "../middleware/serviceAuth.js";
 import { makeCompleteRoute } from "../routes/complete.js";
+import { makeCliSlots } from "../lib/cli/cliSlots.js";
 import type { KeyBundle } from "../lib/buildOrchestrator.js";
 
 const TEST_KEY = "X".repeat(40);
@@ -225,6 +226,22 @@ describe("POST /v1/complete — messages", () => {
     expect(r.body).toMatchObject({ text: "ducks", providerUsed: "self", model: "claude-sonnet-5-5" });
     expect(JSON.parse(seen.input!.trim()).message.content[0]).toEqual({ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } });
     expect(seen.args).toEqual(expect.arrayContaining(["--model", "claude-sonnet-5-5"]));
+  });
+  it("self request over the limit answers 503 ENGINE_BUSY", async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    const runClaude = async (): Promise<string> => { await held; return JSON.stringify({ type: "result", result: "ok" }); };
+    const app = express();
+    app.use(express.json({ limit: "8mb" }));
+    app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 20) }));
+    const first = post(app, { mode: "claude_only", user: "one" }, "self");
+    await new Promise((r) => setTimeout(r, 30));
+    const second = await post(app, { mode: "claude_only", user: "two" }, "self");
+    expect(second.status).toBe(503);
+    expect(second.body).toEqual({ error: "The gateway is busy; try again shortly", code: "ENGINE_BUSY" });
+    release();
+    expect((await first).status).toBe(200);
   });
   it("self key with mode mock is answered by mock, not the CLI", async () => {
     const app = express();

@@ -14,6 +14,7 @@ import { loadKindsConfig, describeKinds, type KindsConfig } from "./lib/kinds/co
 import { makeServiceAuth } from "./middleware/serviceAuth.js";
 import { makeRequestLog } from "./middleware/requestLog.js";
 import { makeLiveApiGuard } from "./middleware/liveApiGuard.js";
+import { makeCliSlots } from "./lib/cli/cliSlots.js";
 import { loadGatewayConfig, legacyEnvWarning, GatewayConfigError, type GatewayConfig } from "./config.js";
 import { kindsLiveLines, selfStartupLine, liveApiStartupLine, envCompatiblePaidReason } from "./lib/startupLog.js";
 
@@ -107,7 +108,10 @@ if (kinds) {
   for (const { level, line } of kindsLiveLines(kinds, ALLOW_LIVE_API)) (level === "warn" ? console.warn : console.info)(line);
 }
 
-const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs };
+console.info(`[config] CLI processes: ${config.maxCli === undefined ? "unlimited" : `at most ${config.maxCli}`}, wait ${config.cliWaitMs} ms for a slot.`);
+const cliSlots = makeCliSlots(config.maxCli, config.cliWaitMs);
+
+const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs, cliSlots };
 
 app.use("/v1/complete", makeServiceAuth(config.apiKeys, { allowSelf: config.self }), requestLog, completeLiveApiGuard);
 app.post("/v1/complete", makeCompleteRoute(routeDeps));

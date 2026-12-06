@@ -1,10 +1,11 @@
 import { OrchestratorError, type ChatMessage, type StreamEvent } from "@grasshopperpebbles/llm-cairn";
 import { buildOrchestrator, type KeyBundle } from "../buildOrchestrator.js";
+import { CliBusyError, type CliSlots } from "../cli/cliSlots.js";
 import { CliNotFoundError, CliTimeoutError, runCliProcess, runForOutput, stripJsonFence, type CliExit, type RunCli } from "../cli/adapter.js";
 import { CLI_ADAPTERS } from "../cli/registry.js";
 import { flattenMessages, hasImages } from "../normalizeMessages.js";
 import { getKindTarget, type CliTarget, type OpenAICompatibleTarget, type Kind, type KindsConfig } from "./config.js";
-import { badJson, cliNotFound, imagesUnsupported, kindNotConfigured, promptTooLarge, providerError, selfOnly, streamUnsupported, timedOut } from "./errors.js";
+import { KindError, badJson, cliNotFound, imagesUnsupported, kindNotConfigured, promptTooLarge, providerError, selfOnly, streamUnsupported, timedOut } from "./errors.js";
 import { runOpenAICompatible, streamOpenAICompatible } from "./openaiCompatibleTarget.js";
 import { MODE_BY_PROVIDER, runProvider, type ProviderTargetDeps } from "./providerTarget.js";
 import { LimiterTimeoutError, makeLimiter } from "./limiter.js";
@@ -13,6 +14,8 @@ export interface KindDeps {
   kinds: KindsConfig;
   selfMode: boolean;
   runCli?: RunCli;
+  /** Shared limit on CLI processes; absent means unlimited. */
+  cliSlots?: CliSlots;
   /** HTTP client for openai-compatible targets; tests pass a fake. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
   envKeys: KeyBundle;
@@ -73,8 +76,10 @@ async function runCliKind(kind: Kind, target: CliTarget, req: KindRequest, deps:
   let raw: string;
   let exit: CliExit;
   try {
-    ({ raw, exit } = await limiterFor(target)(deadline, () => runForOutput(run(target.path ?? adapter.command, args, adapter.buildStdin(cliReq), Math.max(1, deadline - Date.now())))));
+    const spawn = () => runForOutput(run(target.path ?? adapter.command, args, adapter.buildStdin(cliReq), Math.max(1, deadline - Date.now())));
+    ({ raw, exit } = await limiterFor(target)(deadline, () => (deps.cliSlots ? deps.cliSlots(deadline, spawn) : spawn())));
   } catch (e) {
+    if (e instanceof CliBusyError) throw new KindError(503, "ENGINE_BUSY", e.message);
     if (e instanceof LimiterTimeoutError || e instanceof CliTimeoutError) throw timedOut(kind, timeoutMs / 1000, where);
     if (e instanceof CliNotFoundError) throw cliNotFound(kind, target.cli);
     throw providerError(kind, where, e instanceof Error ? e.message : String(e));

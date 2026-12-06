@@ -14,6 +14,10 @@ export interface GatewayConfig {
   blockLiveApi: boolean;
   self: boolean;
   selfTimeoutMs: number;
+  /** Most CLI processes at once across every path; undefined means unlimited. */
+  maxCli: number | undefined;
+  /** How long a request waits for a CLI slot before the gateway answers ENGINE_BUSY. */
+  cliWaitMs: number;
   defaultTimeoutMs: number;
   port: number;
 }
@@ -113,6 +117,8 @@ export function loadGatewayConfig(env: Record<string, string | undefined>): Gate
     blockLiveApi: parseFlag("LLM_CAIRN_BLOCK_LIVE_API", env.LLM_CAIRN_BLOCK_LIVE_API, false),
     self: parseFlag("LLM_CAIRN_SELF", env.LLM_CAIRN_SELF, true),
     selfTimeoutMs: parseInteger("LLM_CAIRN_SELF_TIMEOUT_MS", env.LLM_CAIRN_SELF_TIMEOUT_MS, 60_000, 1),
+    maxCli: parseInteger("LLM_CAIRN_MAX_CLI", env.LLM_CAIRN_MAX_CLI, 0, 0) || undefined,
+    cliWaitMs: parseInteger("LLM_CAIRN_CLI_WAIT_MS", env.LLM_CAIRN_CLI_WAIT_MS, 60_000, 0),
     defaultTimeoutMs: parseInteger("DEFAULT_TIMEOUT_MS", env.DEFAULT_TIMEOUT_MS, 30_000, 1),
     port: parseInteger("PORT", env.PORT, 3000, 1, 65535),
   };

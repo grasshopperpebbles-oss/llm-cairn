@@ -3,6 +3,7 @@ import { OrchestratorError, type ModelRegistry } from "@grasshopperpebbles/llm-c
 import { buildOrchestrator, type KeyBundle, type OpenAICompatibleConfig } from "../lib/buildOrchestrator.js";
 import { completeRequestSchema } from "../lib/completeRequestSchema.js";
 import { completeAsSelf, type RunClaude } from "../lib/claudeSelf.js";
+import { CliBusyError, type CliSlots } from "../lib/cli/cliSlots.js";
 import type { RunCli } from "../lib/cli/adapter.js";
 import type { KindsConfig } from "../lib/kinds/config.js";
 import { KindError } from "../lib/kinds/errors.js";
@@ -22,6 +23,8 @@ export interface CompleteRouteDeps {
   kinds?: KindsConfig;
   /** How kind requests spawn a CLI; tests pass a fake. */
   runCli?: RunCli;
+  /** Shared limit on CLI processes (LLM_CAIRN_MAX_CLI); absent means unlimited. */
+  cliSlots?: CliSlots;
   /** HTTP client for openai-compatible kind targets; tests pass a fake. Defaults to global fetch. */
   fetchImpl?: typeof fetch;
 }
@@ -53,6 +56,7 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
           kinds: deps.kinds,
           selfMode: res.locals.selfMode === true,
           runCli: deps.runCli,
+          cliSlots: deps.cliSlots,
           fetchImpl: deps.fetchImpl,
           envKeys: deps.envKeys,
           defaultTimeoutMs: deps.defaultTimeoutMs,
@@ -79,8 +83,15 @@ export function makeCompleteRoute(deps: CompleteRouteDeps) {
     // mock is answered by the mock provider even for the self key, never by the CLI.
     if (res.locals.selfMode === true && rest.mode !== "mock") {
       try {
-        res.status(200).json(await completeAsSelf({ ...orchestratorReq, messages: rest.messages }, deps.runClaude, deps.selfTimeoutMs));
+        const selfReq = { ...orchestratorReq, messages: rest.messages };
+        const run = () => completeAsSelf(selfReq, deps.runClaude, deps.selfTimeoutMs);
+        const deadline = Date.now() + (rest.timeoutMs ?? deps.selfTimeoutMs ?? 60_000);
+        res.status(200).json(await (deps.cliSlots ? deps.cliSlots(deadline, run) : run()));
       } catch (e: unknown) {
+        if (e instanceof CliBusyError) {
+          res.status(503).json({ error: e.message, code: "ENGINE_BUSY" });
+          return;
+        }
         res.status(502).json({ error: e instanceof Error ? e.message : String(e), code: "PROVIDER_ERROR" });
       }
       return;

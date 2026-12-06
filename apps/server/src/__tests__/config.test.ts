@@ -101,7 +101,7 @@ describe("loadGatewayConfig", () => {
 
   it("defaults: self on, guard off, 60s self timeout, port 3000", () => {
     expect(loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1 })).toEqual({
-      apiKeys: [{ key: K1 }], blockLiveApi: false, self: true, selfTimeoutMs: 60000, defaultTimeoutMs: 30000, port: 3000,
+      apiKeys: [{ key: K1 }], blockLiveApi: false, self: true, selfTimeoutMs: 60000, maxCli: undefined, cliWaitMs: 60000, defaultTimeoutMs: 30000, port: 3000,
     });
   });
 
@@ -117,6 +117,14 @@ describe("loadGatewayConfig", () => {
     const cfg = loadGatewayConfig({ LLM_CAIRN_API_KEYS: K1, PORT: "4100", LLM_CAIRN_SELF_TIMEOUT_MS: "5000" });
     expect(cfg.port).toBe(4100);
     expect(cfg.selfTimeoutMs).toBe(5000);
+  });
+
+  it("LLM_CAIRN_MAX_CLI and LLM_CAIRN_CLI_WAIT_MS are read, 0 means unlimited", () => {
+    const base = { LLM_CAIRN_API_KEYS: K1 };
+    expect(loadGatewayConfig(base)).toMatchObject({ maxCli: undefined, cliWaitMs: 60000 });
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_MAX_CLI: "2", LLM_CAIRN_CLI_WAIT_MS: "1500" })).toMatchObject({ maxCli: 2, cliWaitMs: 1500 });
+    expect(loadGatewayConfig({ ...base, LLM_CAIRN_MAX_CLI: "0" }).maxCli).toBeUndefined();
+    expect(() => loadGatewayConfig({ ...base, LLM_CAIRN_MAX_CLI: "x" })).toThrowError(/LLM_CAIRN_MAX_CLI/);
   });
 
   it("rejects a non-numeric port or timeout, naming the variable", () => {
