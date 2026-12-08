@@ -58,6 +58,8 @@ if [ -n "$LISTEN_PID" ]; then
 fi
 
 command -v node >/dev/null || { echo "node not found on PATH" >&2; exit 1; }
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+[ "$NODE_MAJOR" -ge 22 ] || { echo "Refusing: $(command -v node) is Node $(node -v); llm-cairn needs Node 22 or newer. Put it first on PATH." >&2; exit 1; }
 command -v claude >/dev/null || { echo "claude not found on PATH" >&2; exit 1; }
 command -v corepack >/dev/null || { echo "corepack not found on PATH" >&2; exit 1; }
 

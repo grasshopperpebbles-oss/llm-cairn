@@ -25,7 +25,7 @@ Docker (`-e LLM_CAIRN_API_KEYS` with no value passes the variable you just expor
 ```sh
 docker run --rm -p 3000:3000 \
   -e LLM_CAIRN_API_KEYS \
-  ghcr.io/grasshopperpebbles-oss/llm-cairn:0.3.0
+  ghcr.io/grasshopperpebbles-oss/llm-cairn:0.3.1
 ```
 
 Docker Compose (copy the env file first; compose refuses to start without it):

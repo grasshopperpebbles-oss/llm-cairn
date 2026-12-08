@@ -1,6 +1,6 @@
 {
   "name": "@grasshopperpebbles/llm-cairn-provider-openai-compatible",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "OpenAI-compatible provider for @grasshopperpebbles/llm-cairn — one adapter for any Chat Completions endpoint at a configurable base URL (LM Studio, Ollama, self-hosted).",
   "type": "module",
   "main": "./dist/index.cjs",

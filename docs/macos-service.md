@@ -20,7 +20,7 @@ read it, so the service runs as a login job of the signed-in user. After a resta
 `install-service.sh` options: `--env <file>` (default `~/.config/llm-cairn/llm-cairn.env`), `--label <launchd label>`
 (default `com.grasshopperpebbles.llm-cairn`), `--kinds <file>` (copied to `~/.config/llm-cairn/kinds.json`; without it
 the existing one is kept), `--repo-dir <dir>` (default `~/llm-cairn`). The port is `PORT` from the settings file.
-It refuses to start if another process already listens on that port. Log: `~/Library/Logs/<last part of the label>.log`.
+It refuses to start if another process already listens on that port, or if `node` on PATH is older than 22 (the job runs the `node` found at install time). Log: `~/Library/Logs/<last part of the label>.log`.
 
 `install-tunnel.sh` options: `--label`, `--user`, `--host`, `--key` (an SSH private key whose public key is in the
 remote `authorized_keys`), `--local-port`, `--remote-port`, optional `--ssh-alias` (default: the label's last part) and
@@ -38,7 +38,7 @@ that forwards to it and works locally only when it can't be reached. Callers on 
 On the main machine (`LLM_CAIRN_MAX_CLI=2`):
 
 ```sh
-deploy/macos/install-service.sh --kinds ./kinds.main.json v0.3.0
+deploy/macos/install-service.sh --kinds ./kinds.main.json v0.3.1
 ```
 
 On the laptop: a tunnel to the main machine's engine, then the backup engine with
@@ -48,7 +48,7 @@ On the laptop: a tunnel to the main machine's engine, then the backup engine wit
 deploy/macos/install-tunnel.sh --label com.example.llm-cairn-tunnel --user me --host main-mac \
   --key ~/.ssh/id_ed25519_llm --local-port 3012 --remote-port 3002
 deploy/macos/install-service.sh --env ~/.config/llm-cairn/laptop.env \
-  --label com.example.llm-cairn-laptop --kinds ./kinds.laptop.json v0.3.0
+  --label com.example.llm-cairn-laptop --kinds ./kinds.laptop.json v0.3.1
 ```
 
 Each machine's engine listens on `127.0.0.1` only. The tunnel's requests arrive on the main machine from its own

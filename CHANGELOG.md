@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- `deploy/macos/install-service.sh` refuses to install when `node` on PATH is older than 22, instead of installing a job that can't start.
+
 ## 0.3.0
 
 - `deploy/macos/`: scripts to run llm-cairn as a launchd login job at a release tag (`install-service.sh`), keep an SSH tunnel open to another machine (`install-tunnel.sh`), and remove either (`uninstall.sh`), with `env.example`. See [docs/macos-service.md](docs/macos-service.md).
