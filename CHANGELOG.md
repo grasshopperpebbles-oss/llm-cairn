@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0
+
+- `deploy/macos/`: scripts to run llm-cairn as a launchd login job at a release tag (`install-service.sh`), keep an SSH tunnel open to another machine (`install-tunnel.sh`), and remove either (`uninstall.sh`), with `env.example`. See [docs/macos-service.md](docs/macos-service.md).
+
 ## 0.2.1
 
 - The claude CLI's "Failed to authenticate … OAuth access token has expired" now answers 503 `ENGINE_ACCOUNT_UNAVAILABLE` (`signed_out`), not a provider error.

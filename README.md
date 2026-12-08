@@ -25,7 +25,7 @@ Docker (`-e LLM_CAIRN_API_KEYS` with no value passes the variable you just expor
 ```sh
 docker run --rm -p 3000:3000 \
   -e LLM_CAIRN_API_KEYS \
-  ghcr.io/grasshopperpebbles-oss/llm-cairn:0.2.1
+  ghcr.io/grasshopperpebbles-oss/llm-cairn:0.3.0
 ```
 
 Docker Compose (copy the env file first; compose refuses to start without it):
@@ -66,6 +66,8 @@ Output:
 (If you set several keys, or use the `name:key` form, send just the key part of one of them.) To use a real provider, set its key (for example `ANTHROPIC_API_KEY`) and drop `"mode":"mock"`, or choose a mode such as `claude_only`.
 
 Self mode is on by default for a native install and is for local development only. It is not in the Docker image. Before you deploy anywhere, set `LLM_CAIRN_SELF=0`. See [docs/self-mode.md](docs/self-mode.md).
+
+To run it on your own Macs as a background service (with a backup machine and SSH tunnels), see [docs/macos-service.md](docs/macos-service.md).
 
 ## Configuration
 
