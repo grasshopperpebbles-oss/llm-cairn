@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import type { KeyBundle } from "../lib/buildOrchestrator.js";
 import { kindNames, type Kind, type KindsConfig, type KindTarget } from "../lib/kinds/config.js";
 import { CLI_ADAPTERS } from "../lib/cli/registry.js";
@@ -8,7 +9,8 @@ import { cliChildEnv } from "../lib/cli/adapter.js";
 /**
  * One job kind as reported to callers. Never carries the target's apiKey.
  * `reachable` is null for provider targets: they are paid APIs and capabilities
- * never calls one, so there is nothing honest to report.
+ * never calls one, so there is nothing honest to report. A kind whose requiresPath
+ * is missing is false for every target type, with a `reason`.
  */
 export interface KindInfo {
   type: KindTarget["type"];
@@ -17,6 +19,10 @@ export interface KindInfo {
   where: string;
   supportsImages: boolean;
   reachable: boolean | null;
+  /** Why the kind is not reachable, when the route knows without probing (a missing requiresPath). */
+  reason?: string;
+  /** The kind tried when this one's target can't run the request. */
+  fallback?: Kind;
   checkedAt: string;
 }
 
@@ -150,11 +156,29 @@ export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
   const probeCli = deps.probeCli ?? defaultProbeCli;
   const kindCache = new Map<Kind, { at: number; info: Promise<KindInfo> }>();
 
-  async function probeKind(target: KindTarget): Promise<KindInfo> {
-    const checkedAt = new Date().toISOString();
+  /** What the kind is and where it goes, without asking the target. */
+  function describeKind(target: KindTarget, checkedAt: string): Omit<KindInfo, "reachable"> {
+    switch (target.type) {
+      case "openai-compatible":
+        return { type: target.type, model: target.model, where: `${target.model} at ${target.baseUrl}`, supportsImages: true, checkedAt };
+      case "cli":
+        return {
+          type: target.type,
+          cli: target.cli,
+          ...(target.model ? { model: target.model } : {}),
+          where: target.path ? `the ${target.cli} CLI at ${target.path}` : `the ${target.cli} CLI`,
+          supportsImages: CLI_ADAPTERS[target.cli].supportsImages,
+          checkedAt,
+        };
+      case "provider":
+        return { type: target.type, model: target.model, where: `${target.provider} ${target.model}`, supportsImages: target.provider === "anthropic", checkedAt };
+    }
+  }
+
+  /** Asks the target whether it answers. Provider targets are paid APIs and are never asked: null. */
+  async function probeReachable(target: KindTarget): Promise<boolean | null> {
     switch (target.type) {
       case "openai-compatible": {
-        let reachable = false;
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), KIND_PROBE_TIMEOUT_MS);
         try {
@@ -163,50 +187,31 @@ export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
             // A server with auth on answers /models only with the key completions would use.
             ...(target.apiKey ? { headers: { authorization: `Bearer ${target.apiKey}` } } : {}),
           });
-          reachable = response.ok;
+          return response.ok;
         } catch {
-          reachable = false;
+          return false;
         } finally {
           clearTimeout(timer);
         }
-        return {
-          type: target.type,
-          model: target.model,
-          where: `${target.model} at ${target.baseUrl}`,
-          supportsImages: true,
-          reachable,
-          checkedAt,
-        };
       }
-      case "cli": {
-        const adapter = CLI_ADAPTERS[target.cli];
-        const command = target.path ?? adapter.command;
-        let reachable = false;
+      case "cli":
         try {
-          reachable = await probeCli(command);
+          return await probeCli(target.path ?? CLI_ADAPTERS[target.cli].command);
         } catch {
-          reachable = false;
+          return false;
         }
-        return {
-          type: target.type,
-          cli: target.cli,
-          ...(target.model ? { model: target.model } : {}),
-          where: target.path ? `the ${target.cli} CLI at ${target.path}` : `the ${target.cli} CLI`,
-          supportsImages: adapter.supportsImages,
-          reachable,
-          checkedAt,
-        };
-      }
       case "provider":
-        return {
-          type: target.type,
-          model: target.model,
-          where: `${target.provider} ${target.model}`,
-          supportsImages: target.provider === "anthropic",
-          reachable: null,
-          checkedAt,
-        };
+        return null;
     }
+  }
+
+  async function probeKind(target: KindTarget): Promise<KindInfo> {
+    const info = { ...describeKind(target, new Date().toISOString()), ...(target.fallback ? { fallback: target.fallback } : {}) };
+    // A missing requiresPath means the target is never called, so it is not reachable whatever a probe would say.
+    if (target.requiresPath && !existsSync(target.requiresPath)) {
+      return { ...info, reachable: false, reason: `needs ${target.requiresPath}; it isn't there.` };
+    }
+    return { ...info, reachable: await probeReachable(target) };
   }
 
   /** Reachability is cached per kind for 10 s so polling /v1/capabilities cannot hammer a target. */

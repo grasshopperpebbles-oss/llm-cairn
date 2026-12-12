@@ -114,6 +114,20 @@ describe("GET /v1/capabilities kinds", () => {
     expect(modelsCalls.filter((c) => String(c[0]).includes("lm-host.local"))).toHaveLength(1);
   });
 
+  it("reports fallback when set, and a missing requiresPath as not reachable with a reason, without probing", async () => {
+    const f = okFetch();
+    const probe = vi.fn(async () => true);
+    const k: KindsConfig = {
+      light: { ...kinds.light, fallback: "heavy" } as KindsConfig["light"],
+      heavy: { ...kinds.heavy, requiresPath: "/nonexistent-llm-cairn-test/models" } as KindsConfig["heavy"],
+    };
+    const r = await get(build({ kinds: k, fetchImplementation: f, probeCli: probe }));
+    expect(r.body.kinds.light).toMatchObject({ reachable: true, fallback: "heavy" });
+    expect(r.body.kinds.heavy).toMatchObject({ type: "cli", reachable: false, reason: "needs /nonexistent-llm-cairn-test/models; it isn't there." });
+    expect("fallback" in r.body.kinds.heavy).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
+  });
+
   it("no kinds config -> kinds omitted", async () => {
     const r = await get(build({ fetchImplementation: okFetch() }));
     expect(r.status).toBe(200);

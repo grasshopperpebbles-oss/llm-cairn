@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { OrchestratorError, type ChatMessage, type StreamEvent } from "@grasshopperpebbles/llm-cairn";
 import { buildOrchestrator, type KeyBundle } from "../buildOrchestrator.js";
 import { ClaudeAccountError } from "../cli/claudeAccount.js";
@@ -5,8 +6,8 @@ import { CliBusyError, type CliSlots } from "../cli/cliSlots.js";
 import { CliAbortedError, CliNotFoundError, CliTimeoutError, runCliProcess, runForOutput, stripJsonFence, type CliExit, type RunCli } from "../cli/adapter.js";
 import { CLI_ADAPTERS } from "../cli/registry.js";
 import { flattenMessages, hasImages } from "../normalizeMessages.js";
-import { getKindTarget, type CliTarget, type OpenAICompatibleTarget, type Kind, type KindsConfig } from "./config.js";
-import { KindError, badJson, cliNotFound, imagesUnsupported, kindNotConfigured, promptTooLarge, providerError, selfOnly, streamUnsupported, timedOut } from "./errors.js";
+import { getKindTarget, isPaidTarget, type CliTarget, type OpenAICompatibleTarget, type Kind, type KindsConfig, type KindTarget } from "./config.js";
+import { KindError, badJson, cliNotFound, imagesUnsupported, kindNotConfigured, promptTooLarge, providerError, selfOnly, streamUnsupported, targetUnavailable, timedOut } from "./errors.js";
 import { runOpenAICompatible, streamOpenAICompatible } from "./openaiCompatibleTarget.js";
 import { MODE_BY_PROVIDER, runProvider, type ProviderTargetDeps } from "./providerTarget.js";
 import { LimiterTimeoutError, makeLimiter } from "./limiter.js";
@@ -14,6 +15,11 @@ import { LimiterTimeoutError, makeLimiter } from "./limiter.js";
 export interface KindDeps {
   kinds: KindsConfig;
   selfMode: boolean;
+  /**
+   * LLM_CAIRN_BLOCK_LIVE_API=1: a paid target is never used as a fallback. The live-API guard judges only the
+   * requested kind, before the route runs; this covers the kinds it falls back to.
+   */
+  blockPaid?: boolean;
   runCli?: RunCli;
   /** Shared limit on CLI processes; absent means unlimited. */
   cliSlots?: CliSlots;
@@ -45,8 +51,12 @@ export interface KindResponse {
   latencyMs: number;
   /** Calls made to the target. Provider targets with a jsonSchema may retry once on the same provider (two paid calls). */
   attemptCount: number;
-  fallbackOccurred: false;
+  /** True when the requested kind's target could not run the request and a fallback kind answered. */
+  fallbackOccurred: boolean;
+  /** The kind requested, even when a fallback answered. */
   kind: Kind;
+  /** The kind that answered; present only when a fallback did. */
+  fallbackKind?: Kind;
 }
 
 // One limiter per kind target, built on first use so concurrency is shared across requests.
@@ -130,10 +140,47 @@ async function runOpenAICompatibleLimited(kind: Kind, target: OpenAICompatibleTa
   }
 }
 
-/** Resolves the kind's target from config and runs it. Throws KindError for every failure; never tries a second target. */
-export async function runKind(kind: Kind, req: KindRequest, deps: KindDeps): Promise<KindResponse> {
-  const target = getKindTarget(deps.kinds, kind);
-  if (!target) throw kindNotConfigured(kind);
+/** The target as a phrase for messages, e.g. "local-model at http://host:1234/v1". */
+function whereOf(target: KindTarget): string {
+  switch (target.type) {
+    case "openai-compatible":
+      return `${target.model} at ${target.baseUrl}`;
+    case "cli":
+      return `the ${target.cli} CLI`;
+    case "provider":
+      return `${target.provider} (${target.model})`;
+  }
+}
+
+/** A target whose requiresPath is missing is not called. Checked per request: a drive can come and go. */
+function checkRequiredPath(kind: Kind, target: KindTarget): void {
+  if (target.requiresPath && !existsSync(target.requiresPath)) throw targetUnavailable(kind, whereOf(target), target.requiresPath);
+}
+
+/** Codes that mean the request never ran on the target, so another target may run it. */
+const FALLBACK_CODES = new Set(["TARGET_UNREACHABLE", "TARGET_MODEL_UNAVAILABLE", "TARGET_UNAVAILABLE"]);
+
+/**
+ * The kind to try next after `kind` failed with `error`, or undefined to throw `error`. Falls back only when the
+ * request never ran, the caller is still there, and the fallback may be used by this caller: not a paid target while
+ * live API use is blocked, not a cli target for a caller that isn't self. `tried` stops a cycle the schema missed.
+ */
+function nextKind(kind: Kind, target: KindTarget, error: unknown, deps: KindDeps, tried: Set<Kind>, signal?: AbortSignal): Kind | undefined {
+  if (!(error instanceof KindError) || !FALLBACK_CODES.has(error.code)) return undefined;
+  const next = target.fallback;
+  if (next === undefined || tried.has(next) || signal?.aborted) return undefined;
+  const nextTarget = getKindTarget(deps.kinds, next);
+  if (!nextTarget) return undefined;
+  if (deps.blockPaid && isPaidTarget(nextTarget)) return undefined;
+  if (nextTarget.type === "cli" && !deps.selfMode) return undefined;
+  console.warn(`[kind] ${kind} -> ${next} (${error.code})`);
+  tried.add(next);
+  return next;
+}
+
+async function runTarget(kind: Kind, target: KindTarget, req: KindRequest, deps: KindDeps): Promise<KindResponse> {
+  if (target.type === "cli" && !deps.selfMode) throw selfOnly(kind, target.cli);
+  checkRequiredPath(kind, target);
   switch (target.type) {
     case "cli":
       return runCliKind(kind, target, req, deps);
@@ -144,19 +191,70 @@ export async function runKind(kind: Kind, req: KindRequest, deps: KindDeps): Pro
   }
 }
 
-/** Streams a kind from a target that can stream. CLI targets and providers without `stream()` throw. */
+/**
+ * Resolves the kind's target from config and runs it. Throws KindError for every failure. When the target can't run
+ * the request (unreachable, no such model, requiresPath missing) and names a fallback kind, that kind runs the same
+ * request, its own checks and fallback included. If the fallback can't be used, the original error is thrown.
+ */
+export async function runKind(kind: Kind, req: KindRequest, deps: KindDeps): Promise<KindResponse> {
+  const tried = new Set<Kind>([kind]);
+  let current = kind;
+  for (;;) {
+    const target = getKindTarget(deps.kinds, current);
+    if (!target) throw kindNotConfigured(current);
+    try {
+      const r = await runTarget(current, target, req, deps);
+      return current === kind ? r : { ...r, kind, fallbackOccurred: true, fallbackKind: current };
+    } catch (e) {
+      const next = nextKind(current, target, e, deps, tried, deps.signal);
+      if (next === undefined) throw e;
+      current = next;
+    }
+  }
+}
+
+/**
+ * Streams a kind from a target that can stream. CLI targets and providers without `stream()` throw. Falls back the
+ * same way as runKind, but only before the first event is yielded.
+ */
 export async function* streamKind(
   kind: Kind,
   req: KindRequest,
   deps: KindDeps,
   signal?: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
-  const target = getKindTarget(deps.kinds, kind);
-  if (!target) throw kindNotConfigured(kind);
+  const tried = new Set<Kind>([kind]);
+  let current = kind;
+  for (;;) {
+    const target = getKindTarget(deps.kinds, current);
+    if (!target) throw kindNotConfigured(current);
+    let yielded = false;
+    try {
+      for await (const event of streamTarget(current, target, req, deps, signal)) {
+        yielded = true;
+        yield event;
+      }
+      return;
+    } catch (e) {
+      const next = yielded ? undefined : nextKind(current, target, e, deps, tried, signal);
+      if (next === undefined) throw e;
+      current = next;
+    }
+  }
+}
+
+async function* streamTarget(
+  kind: Kind,
+  target: KindTarget,
+  req: KindRequest,
+  deps: KindDeps,
+  signal?: AbortSignal,
+): AsyncGenerator<StreamEvent> {
   if (target.type === "cli") {
     if (!deps.selfMode) throw selfOnly(kind, target.cli);
     throw streamUnsupported(kind, `the ${target.cli} CLI`);
   }
+  checkRequiredPath(kind, target);
   if (target.type === "provider") {
     const where = `${target.provider} ${target.model}`;
     const orchestrator = (deps.buildOrchestratorImpl ?? buildOrchestrator)({

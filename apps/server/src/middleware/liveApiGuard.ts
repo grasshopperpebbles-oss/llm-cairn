@@ -37,6 +37,7 @@ function requestedKind(body: unknown): Kind | undefined {
  * target, and an `openai-compatible` target with an apiKey or a host that is not local (see isPaidTarget).
  * `cli` targets and local, keyless `openai-compatible` targets pass (the route enforces self-only for `cli`).
  * With no kinds file the request passes and the route answers 503.
+ * Only the requested kind is judged here; a fallback kind it names is checked when the route runs it (blockPaid).
  *
  * Only a route that runs kinds may judge them (`judgeKinds`). Elsewhere `kind` is just an unknown field: /v1/research
  * strips it and would run the request's `mode`, so passing it there would open a paid path.

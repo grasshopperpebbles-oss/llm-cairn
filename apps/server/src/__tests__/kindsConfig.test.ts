@@ -69,6 +69,37 @@ describe("loadKindsConfig", () => {
     expect(() => loadKindsConfig(p)).toThrow(/provider/);
   });
 
+  it("refuses a fallback that names no kind in the file", () => {
+    const p = write("fb-missing.json", { ...VALID, light: { ...VALID.light, fallback: "nope" } });
+    expect(() => loadKindsConfig(p)).toThrow(/light\.fallback: fallback "nope" is not a kind/);
+  });
+
+  it("refuses a fallback to the kind itself", () => {
+    const p = write("fb-self.json", { ...VALID, light: { ...VALID.light, fallback: "light" } });
+    expect(() => loadKindsConfig(p)).toThrow(/light\.fallback: kind "light" cannot fall back to itself/);
+  });
+
+  it("refuses a fallback cycle (a -> b -> a)", () => {
+    const p = write("fb-cycle.json", { light: { ...VALID.light, fallback: "heavy" }, heavy: { ...VALID.heavy, fallback: "light" } });
+    expect(() => loadKindsConfig(p)).toThrow(/light\.fallback: fallback chain light -> heavy -> light is a cycle/);
+  });
+
+  it("loads a valid fallback chain with requiresPath", () => {
+    const local = { type: "openai-compatible", baseUrl: "http://127.0.0.1:11434/v1", model: "local-model", timeoutMs: 60000, requiresPath: "/mnt/models/ollama", fallback: "heavy" };
+    const cfg = loadKindsConfig(write("fb-chain.json", { light: { ...VALID.light, fallback: "local" }, heavy: VALID.heavy, local }));
+    expect(cfg.light.fallback).toBe("local");
+    expect(cfg["local"]).toMatchObject({ fallback: "heavy", requiresPath: "/mnt/models/ollama" });
+    expect(describeKinds(cfg)).toBe(
+      "light -> openai-compatible local-model @ http://lm-host.local:1234/v1 (fallback local); heavy -> cli claude; " +
+        "local -> openai-compatible local-model @ http://127.0.0.1:11434/v1 (fallback heavy) (needs /mnt/models/ollama)",
+    );
+  });
+
+  it("refuses a relative requiresPath", () => {
+    const p = write("rp-rel.json", { ...VALID, heavy: { ...VALID.heavy, requiresPath: "models/ollama" } });
+    expect(() => loadKindsConfig(p)).toThrow(/heavy\.requiresPath: requiresPath must be an absolute path/);
+  });
+
   it("describeKinds prints both kinds", () => {
     expect(describeKinds(loadKindsConfig(write("desc.json", VALID)))).toBe(
       "light -> openai-compatible local-model @ http://lm-host.local:1234/v1; heavy -> cli claude",

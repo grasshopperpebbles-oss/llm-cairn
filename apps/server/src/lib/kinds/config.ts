@@ -1,5 +1,12 @@
 import { readFileSync } from "node:fs";
+import { isAbsolute } from "node:path";
 import { z } from "zod";
+
+/** Fields every target type may carry: another kind to try when this target can't run the request, and a path it needs. */
+const fallbackFields = {
+  fallback: z.string().min(1).optional(),
+  requiresPath: z.string().min(1).refine((p) => isAbsolute(p), "requiresPath must be an absolute path").optional(),
+};
 
 const openAICompatibleTarget = z.object({
   type: z.literal("openai-compatible"),
@@ -10,6 +17,7 @@ const openAICompatibleTarget = z.object({
   reasoningEffort: z.enum(["off", "low", "medium", "high", "xhigh", "on"]).optional(),
   timeoutMs: z.number().int().positive(),
   maxConcurrency: z.number().int().positive().optional(),
+  ...fallbackFields,
 });
 
 const cliTarget = z.object({
@@ -19,6 +27,7 @@ const cliTarget = z.object({
   path: z.string().min(1).optional(),
   timeoutMs: z.number().int().positive(),
   maxConcurrency: z.number().int().positive().default(2),
+  ...fallbackFields,
 });
 
 // No grok: the orchestrator has no grok_only mode.
@@ -27,6 +36,7 @@ const providerTarget = z.object({
   provider: z.enum(["anthropic", "gemini", "openai"]),
   model: z.string().min(1),
   timeoutMs: z.number().int().positive(),
+  ...fallbackFields,
 });
 
 const kindTarget = z.discriminatedUnion("type", [openAICompatibleTarget, cliTarget, providerTarget]);
@@ -41,6 +51,27 @@ export const kindsConfigSchema = z
     for (const key of Object.keys(cfg)) {
       if (!KIND_NAME_PATTERN.test(key)) {
         ctx.addIssue({ code: "custom", path: [key], message: `kind name "${key}" must match ${KIND_NAME_PATTERN}` });
+      }
+    }
+    const fallbackOf = (k: string) => (Object.hasOwn(cfg, k) ? (cfg as Record<string, { fallback?: string }>)[k]!.fallback : undefined);
+    for (const key of Object.keys(cfg)) {
+      const fb = fallbackOf(key);
+      if (fb === undefined) continue;
+      const path = [key, "fallback"];
+      if (fb === key) {
+        ctx.addIssue({ code: "custom", path, message: `kind "${key}" cannot fall back to itself` });
+      } else if (!Object.hasOwn(cfg, fb)) {
+        ctx.addIssue({ code: "custom", path, message: `fallback "${fb}" is not a kind in this file` });
+      } else {
+        // Follow the chain from this kind; coming back to it is a cycle. A cycle that does not include this kind is
+        // reported on its own members.
+        const chain = [key];
+        let next: string | undefined = fb;
+        while (next !== undefined && Object.hasOwn(cfg, next) && !chain.includes(next)) {
+          chain.push(next);
+          next = fallbackOf(next);
+        }
+        if (next === key) ctx.addIssue({ code: "custom", path, message: `fallback chain ${[...chain, key].join(" -> ")} is a cycle` });
       }
     }
   });
@@ -89,7 +120,12 @@ function describeTarget(t: KindTarget): string {
 }
 
 export function describeKinds(cfg: KindsConfig): string {
-  return kindNames(cfg).map((k) => `${k} -> ${describeTarget(cfg[k]!)}`).join("; ");
+  return kindNames(cfg)
+    .map((k) => {
+      const t = cfg[k]!;
+      return `${k} -> ${describeTarget(t)}${t.fallback ? ` (fallback ${t.fallback})` : ""}${t.requiresPath ? ` (needs ${t.requiresPath})` : ""}`;
+    })
+    .join("; ");
 }
 
 /** The URL's host, or undefined when it does not parse. */

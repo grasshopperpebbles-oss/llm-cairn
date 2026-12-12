@@ -127,7 +127,8 @@ if (config.upstreamUrl) {
 
 const selfAuthOptions = { allowSelf: config.self, selfHosts: config.selfHosts };
 
-const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs, cliSlots };
+// blockPaid: the guard judges the requested kind; the routes keep a kind from falling back to a paid target.
+const routeDeps = { envKeys, defaultTimeoutMs: DEFAULT_TIMEOUT_MS, registry, openaiCompatible, kinds, selfTimeoutMs: config.selfTimeoutMs, cliSlots, blockPaid: !ALLOW_LIVE_API };
 
 app.use("/v1/complete", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/complete", makeCompleteRoute(routeDeps));

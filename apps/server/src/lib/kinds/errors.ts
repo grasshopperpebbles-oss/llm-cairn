@@ -1,6 +1,9 @@
 import type { Kind } from "./config.js";
 
-/** A kind request failure: names the kind and the target. Never retried against another target. */
+/**
+ * A kind request failure: names the kind and the target. Only TARGET_UNREACHABLE, TARGET_MODEL_UNAVAILABLE and
+ * TARGET_UNAVAILABLE (the request never ran) are retried, and only on the kind the target names as its fallback.
+ */
 export class KindError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: Record<string, unknown>) {
     super(message);
@@ -22,6 +25,10 @@ export const unreachable = (kind: Kind, where: string, hint?: string) =>
 
 export const modelUnavailable = (kind: Kind, model: string, where: string) =>
   new KindError(502, "TARGET_MODEL_UNAVAILABLE", `${Jobs(kind)} go to ${where}, which answered but has no model ${model}.`);
+
+/** The target's requiresPath is missing (e.g. a model folder on a drive that is not attached). The target is never called. */
+export const targetUnavailable = (kind: Kind, where: string, path: string) =>
+  new KindError(503, "TARGET_UNAVAILABLE", `${Jobs(kind)} go to ${where}, which needs ${path}; it isn't there.`);
 
 export const cliNotFound = (kind: Kind, cli: string) =>
   new KindError(502, "TARGET_UNREACHABLE", `${Jobs(kind)} go to the ${cli} CLI, which is not installed or not on PATH.`);

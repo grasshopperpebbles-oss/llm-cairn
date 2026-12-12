@@ -38,7 +38,7 @@ that forwards to it and works locally only when it can't be reached. Callers on 
 On the main machine (`LLM_CAIRN_MAX_CLI=2`):
 
 ```sh
-deploy/macos/install-service.sh --kinds ./kinds.main.json v0.3.1
+deploy/macos/install-service.sh --kinds ./kinds.main.json v0.4.0
 ```
 
 On the laptop: a tunnel to the main machine's engine, then the backup engine with
@@ -48,7 +48,7 @@ On the laptop: a tunnel to the main machine's engine, then the backup engine wit
 deploy/macos/install-tunnel.sh --label com.example.llm-cairn-tunnel --user me --host main-mac \
   --key ~/.ssh/id_ed25519_llm --local-port 3012 --remote-port 3002
 deploy/macos/install-service.sh --env ~/.config/llm-cairn/laptop.env \
-  --label com.example.llm-cairn-laptop --kinds ./kinds.laptop.json v0.3.1
+  --label com.example.llm-cairn-laptop --kinds ./kinds.laptop.json v0.4.0
 ```
 
 Each machine's engine listens on `127.0.0.1` only. The tunnel's requests arrive on the main machine from its own

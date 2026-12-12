@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Kind fallback: a kind's `fallback` names another kind in the kinds file, tried when the target can't run the request (`TARGET_UNREACHABLE`, `TARGET_MODEL_UNAVAILABLE` or `TARGET_UNAVAILABLE`). Chains work; a fallback to a missing kind, to itself or in a cycle stops startup. Never falls back on a timeout or any other error, and never to a paid target while `LLM_CAIRN_BLOCK_LIVE_API=1` is set or to a `cli` target for a key that isn't `self`. On `/v1/stream`, only before the first event. See [docs/kinds.md](docs/kinds.md#fallback).
+- `requiresPath` on any kind target: an absolute path that must exist for the target to be used. When it is missing the kind answers 503 `TARGET_UNAVAILABLE` (or falls back) without calling the target.
+- Responses: `fallbackOccurred` is `true` when a fallback kind answered, with `fallbackKind` naming it. `kind` stays the requested kind.
+- `/v1/capabilities` kinds include `fallback`, and a kind whose `requiresPath` is missing is `reachable: false` with a `reason`.
+
 ## 0.3.1
 
 - `deploy/macos/install-service.sh` refuses to install when `node` on PATH is older than 22, instead of installing a job that can't start.
