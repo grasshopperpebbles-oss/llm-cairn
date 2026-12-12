@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { OrchestratorError, type ChatMessage, type StreamEvent } from "@grasshopperpebbles/llm-cairn";
 import { buildOrchestrator, type KeyBundle } from "../buildOrchestrator.js";
 import { ClaudeAccountError } from "../cli/claudeAccount.js";
@@ -17,9 +17,10 @@ export interface KindDeps {
   selfMode: boolean;
   /**
    * LLM_CAIRN_BLOCK_LIVE_API=1: a paid target is never used as a fallback. The live-API guard judges only the
-   * requested kind, before the route runs; this covers the kinds it falls back to.
+   * requested kind, before the route runs; this covers the kinds it falls back to. Required, so no caller can
+   * leave it out and open a paid fallback by omission.
    */
-  blockPaid?: boolean;
+  blockPaid: boolean;
   runCli?: RunCli;
   /** Shared limit on CLI processes; absent means unlimited. */
   cliSlots?: CliSlots;
@@ -152,9 +153,34 @@ function whereOf(target: KindTarget): string {
   }
 }
 
+/** True when the path exists. Async, so a slow or hung mount doesn't block the event loop. */
+export async function pathExists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** A target whose requiresPath is missing is not called. Checked per request: a drive can come and go. */
-function checkRequiredPath(kind: Kind, target: KindTarget): void {
-  if (target.requiresPath && !existsSync(target.requiresPath)) throw targetUnavailable(kind, whereOf(target), target.requiresPath);
+async function checkRequiredPath(kind: Kind, target: KindTarget): Promise<void> {
+  if (target.requiresPath && !(await pathExists(target.requiresPath))) throw targetUnavailable(kind, whereOf(target), target.requiresPath);
+}
+
+/**
+ * One deadline for the whole chain when the request carries timeoutMs: each hop gets the time left, so a fallback
+ * can't stretch the request past what the caller asked for. Without a request timeoutMs, each hop uses its own.
+ */
+function chainDeadline(req: KindRequest): number | undefined {
+  return req.timeoutMs === undefined ? undefined : Date.now() + req.timeoutMs;
+}
+
+/** The request for a fallback hop, or undefined when the deadline has passed. */
+function hopRequest(req: KindRequest, deadline: number | undefined): KindRequest | undefined {
+  if (deadline === undefined) return req;
+  const left = deadline - Date.now();
+  return left > 0 ? { ...req, timeoutMs: left } : undefined;
 }
 
 /** Codes that mean the request never ran on the target, so another target may run it. */
@@ -180,7 +206,8 @@ function nextKind(kind: Kind, target: KindTarget, error: unknown, deps: KindDeps
 
 async function runTarget(kind: Kind, target: KindTarget, req: KindRequest, deps: KindDeps): Promise<KindResponse> {
   if (target.type === "cli" && !deps.selfMode) throw selfOnly(kind, target.cli);
-  checkRequiredPath(kind, target);
+  // Awaited only when set, so a target without one starts in the same tick as before.
+  if (target.requiresPath) await checkRequiredPath(kind, target);
   switch (target.type) {
     case "cli":
       return runCliKind(kind, target, req, deps);
@@ -195,19 +222,25 @@ async function runTarget(kind: Kind, target: KindTarget, req: KindRequest, deps:
  * Resolves the kind's target from config and runs it. Throws KindError for every failure. When the target can't run
  * the request (unreachable, no such model, requiresPath missing) and names a fallback kind, that kind runs the same
  * request, its own checks and fallback included. If the fallback can't be used, the original error is thrown.
+ * A request timeoutMs covers the whole chain; when no time is left for the next hop, the last error is thrown.
  */
 export async function runKind(kind: Kind, req: KindRequest, deps: KindDeps): Promise<KindResponse> {
   const tried = new Set<Kind>([kind]);
+  const deadline = chainDeadline(req);
   let current = kind;
+  let lastError: unknown;
   for (;;) {
     const target = getKindTarget(deps.kinds, current);
     if (!target) throw kindNotConfigured(current);
+    const hopReq = current === kind ? req : hopRequest(req, deadline);
+    if (!hopReq) throw lastError;
     try {
-      const r = await runTarget(current, target, req, deps);
+      const r = await runTarget(current, target, hopReq, deps);
       return current === kind ? r : { ...r, kind, fallbackOccurred: true, fallbackKind: current };
     } catch (e) {
       const next = nextKind(current, target, e, deps, tried, deps.signal);
       if (next === undefined) throw e;
+      lastError = e;
       current = next;
     }
   }
@@ -215,7 +248,8 @@ export async function runKind(kind: Kind, req: KindRequest, deps: KindDeps): Pro
 
 /**
  * Streams a kind from a target that can stream. CLI targets and providers without `stream()` throw. Falls back the
- * same way as runKind, but only before the first event is yielded.
+ * same way as runKind (one deadline across the chain included), but only before the first event is yielded, and
+ * never once an openai-compatible target has answered with a 2xx.
  */
 export async function* streamKind(
   kind: Kind,
@@ -224,13 +258,17 @@ export async function* streamKind(
   signal?: AbortSignal,
 ): AsyncGenerator<StreamEvent> {
   const tried = new Set<Kind>([kind]);
+  const deadline = chainDeadline(req);
   let current = kind;
+  let lastError: unknown;
   for (;;) {
     const target = getKindTarget(deps.kinds, current);
     if (!target) throw kindNotConfigured(current);
+    const hopReq = current === kind ? req : hopRequest(req, deadline);
+    if (!hopReq) throw lastError;
     let yielded = false;
     try {
-      for await (const event of streamTarget(current, target, req, deps, signal)) {
+      for await (const event of streamTarget(current, target, hopReq, deps, signal)) {
         yielded = true;
         yield event;
       }
@@ -238,6 +276,7 @@ export async function* streamKind(
     } catch (e) {
       const next = yielded ? undefined : nextKind(current, target, e, deps, tried, signal);
       if (next === undefined) throw e;
+      lastError = e;
       current = next;
     }
   }
@@ -254,7 +293,8 @@ async function* streamTarget(
     if (!deps.selfMode) throw selfOnly(kind, target.cli);
     throw streamUnsupported(kind, `the ${target.cli} CLI`);
   }
-  checkRequiredPath(kind, target);
+  // Awaited only when set, so a target without one starts in the same tick as before.
+  if (target.requiresPath) await checkRequiredPath(kind, target);
   if (target.type === "provider") {
     const where = `${target.provider} ${target.model}`;
     const orchestrator = (deps.buildOrchestratorImpl ?? buildOrchestrator)({

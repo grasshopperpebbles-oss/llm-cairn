@@ -53,17 +53,21 @@ A kind whose target can't run the request is retried on the kind its `fallback` 
 
 A kind falls back only when the request never ran on its target:
 
-- `TARGET_UNREACHABLE`: the server did not answer, or the CLI is not installed.
+- `TARGET_UNREACHABLE`: the connection to the server could not be made (refused, no such host, no route, or the connect timed out), or the CLI is not installed.
 - `TARGET_MODEL_UNAVAILABLE`: the server answered but has no such model.
 - `TARGET_UNAVAILABLE`: the target's `requiresPath` is missing.
 
-A timeout, bad JSON, a provider error, a busy engine, an account problem, an image or prompt-size error, or a caller that went away never falls back.
+A connection that drops after the request was sent, or a body cut off after the server answered, may have run the request, so it is a `PROVIDER_ERROR` and never falls back. A timeout, bad JSON, a provider error, a busy engine, an account problem, an image or prompt-size error, or a caller that went away never falls back either.
 
-If the fallback kind can't be used by this request, the original error is returned. That covers a paid fallback while `LLM_CAIRN_BLOCK_LIVE_API=1` is set, and a `cli` fallback for a key that isn't `self`. If the fallback is tried and fails for another reason, its own error is returned.
+The chain stops at the first hop that can't be used by this request, and the error from the hop before it is returned. That covers a paid hop while `LLM_CAIRN_BLOCK_LIVE_API=1` is set, and a `cli` hop for a key that isn't `self`, wherever in the chain they sit. If a fallback is tried and fails for another reason, its own error is returned.
 
-When a fallback answers, the response has `fallbackOccurred: true` and `fallbackKind` (the kind that answered). `kind` stays the kind that was requested, and `providerUsed` and `model` describe what ran. The log has one line per step, such as `[kind] light -> local (TARGET_UNREACHABLE)`.
+A request `timeoutMs` covers the whole chain: each hop gets the time left, and when none is left the last error is returned without trying the next hop. Without a request `timeoutMs`, each hop uses its own target's `timeoutMs`, so the worst case is the sum of the hops' timeouts. A timeout never falls back.
 
-On `/v1/stream` a kind falls back only before the first event is sent. A `cli` fallback can't stream and answers 422 `STREAM_UNSUPPORTED`.
+When a fallback answers on `/v1/complete`, the response has `fallbackOccurred: true` and `fallbackKind` (the kind that answered). `kind` stays the kind that was requested, and `providerUsed` and `model` describe what ran. The log has one line per step, such as `[kind] light -> local (TARGET_UNREACHABLE)`.
+
+On `/v1/stream` a kind falls back only before the first event is sent, and never once an `openai-compatible` target has answered `200`, even if it sent nothing yet. Stream events carry no `fallbackOccurred` or `fallbackKind`: a streamed fallback shows only in the model of the `response.start` event. A `cli` fallback can't stream and answers 422 `STREAM_UNSUPPORTED`.
+
+With an upstream (`LLM_CAIRN_UPSTREAM_URL`, see [routing.md](routing.md#upstream-with-local-fallback)), a request forwarded to it runs with the upstream's kinds and fallbacks, not the ones in this gateway's kinds file. This gateway's kinds apply only to requests it serves itself.
 
 An example: light jobs go to a GPU box on the home network; when it is off, to a local Ollama whose models live on a removable drive; when that drive is not attached, to the claude CLI.
 

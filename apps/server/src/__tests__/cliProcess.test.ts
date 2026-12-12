@@ -138,7 +138,7 @@ describe("CLI child environment", () => {
   it.each([["claude"], ["cursor-agent"], ["codex"]] as const)("the %s kind target spawns with the scrubbed env", async (cliName) => {
     const s = fakeSpawn();
     const target: CliTarget = { type: "cli", cli: cliName, timeoutMs: 5000, maxConcurrency: 2 };
-    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
+    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, blockPaid: false, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
     await vi.waitFor(() => expect(s.children).toHaveLength(1));
     s.children[0].finish(0, cliName === "claude" ? JSON.stringify({ type: "result", result: "ok" }) : cliName === "cursor-agent" ? JSON.stringify({ result: "ok" }) : "ok");
     await expect(p).resolves.toMatchObject({ text: "ok" });
@@ -237,7 +237,7 @@ describe("timeouts", () => {
     vi.useFakeTimers();
     const s = fakeSpawn();
     const target: CliTarget = { type: "cli", cli: "codex", timeoutMs: 1000, maxConcurrency: 1 };
-    const deps = { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 };
+    const deps = { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, blockPaid: false, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 };
     const first = runKind("heavy", { user: "one" }, deps);
     const firstDone = expect(first).rejects.toMatchObject({ code: "TARGET_TIMEOUT" });
     await vi.advanceTimersByTimeAsync(0);
@@ -275,7 +275,7 @@ describe("exit codes", () => {
   it("codex kind: non-zero exit with partial stdout is an error, not a 200 answer", async () => {
     const s = fakeSpawn();
     const target: CliTarget = { type: "cli", cli: "codex", timeoutMs: 5000, maxConcurrency: 2 };
-    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
+    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, blockPaid: false, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
     await vi.waitFor(() => expect(s.children).toHaveLength(1));
     s.children[0].finish(1, "partial answ", "stream error");
     await expect(p).rejects.toMatchObject({ status: 502, code: "PROVIDER_ERROR", message: expect.stringContaining("codex exited 1: stream error") });
@@ -284,7 +284,7 @@ describe("exit codes", () => {
   it("claude kind: non-zero exit with a success result envelope is still the answer", async () => {
     const s = fakeSpawn();
     const target: CliTarget = { type: "cli", cli: "claude", timeoutMs: 5000, maxConcurrency: 2 };
-    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
+    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, blockPaid: false, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
     await vi.waitFor(() => expect(s.children).toHaveLength(1));
     s.children[0].finish(1, JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "fine" }), "noise");
     await expect(p).resolves.toMatchObject({ text: "fine" });
@@ -293,7 +293,7 @@ describe("exit codes", () => {
   it("claude kind: non-zero exit with no result envelope is an error naming the exit", async () => {
     const s = fakeSpawn();
     const target: CliTarget = { type: "cli", cli: "claude", timeoutMs: 5000, maxConcurrency: 2 };
-    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
+    const p = runKind("heavy", { user: "go" }, { kinds: { light: target, heavy: target } as KindsConfig, selfMode: true, blockPaid: false, runCli: makeRunCliProcess(s.impl), envKeys: {}, defaultTimeoutMs: 5000 });
     await vi.waitFor(() => expect(s.children).toHaveLength(1));
     s.children[0].finish(1, "", "Not logged in");
     await expect(p).rejects.toMatchObject({ code: "PROVIDER_ERROR", message: expect.stringContaining("claude exited 1: Not logged in") });

@@ -14,7 +14,7 @@ const withFakes = (calls: string[], fail?: Error) => (args: BuildOrchestratorArg
   new Orchestrator({ providers: { anthropic: fakeProvider("anthropic", calls, fail), gemini: fakeProvider("gemini", calls, fail), openai: fakeProvider("openai", calls, fail) } as any, defaultTimeoutMs: args.defaultTimeoutMs });
 
 const run = (provider: ProviderTarget["provider"], impl?: any) =>
-  runKind("heavy", { user: "go" }, { kinds: { light: prov(provider), heavy: prov(provider) } as KindsConfig, selfMode: false, runCli, envKeys: {}, defaultTimeoutMs: 5000, buildOrchestratorImpl: impl } as any);
+  runKind("heavy", { user: "go" }, { kinds: { light: prov(provider), heavy: prov(provider) } as KindsConfig, selfMode: false, blockPaid: false, runCli, envKeys: {}, defaultTimeoutMs: 5000, buildOrchestratorImpl: impl } as any);
 
 describe("provider kind targets", () => {
   it.each([["anthropic"], ["gemini"], ["openai"]] as const)("%s runs only that provider with the target model", async (p) => {
@@ -45,7 +45,7 @@ describe("provider kind targets", () => {
 describe("provider kind targets: request shape and attempts", () => {
   const msgs = [{ role: "user" as const, content: "first ask" }, { role: "assistant" as const, content: "first answer" }, { role: "user" as const, content: "second ask" }];
   const runReq = (provider: ProviderTarget["provider"], req: object, impl: any) =>
-    runKind("heavy", req as any, { kinds: { light: prov(provider), heavy: prov(provider) } as KindsConfig, selfMode: false, runCli, envKeys: {}, defaultTimeoutMs: 5000, buildOrchestratorImpl: impl } as any);
+    runKind("heavy", req as any, { kinds: { light: prov(provider), heavy: prov(provider) } as KindsConfig, selfMode: false, blockPaid: false, runCli, envKeys: {}, defaultTimeoutMs: 5000, buildOrchestratorImpl: impl } as any);
 
   it.each([["gemini"], ["openai"], ["anthropic"]] as const)("%s receives a text messages request as the flattened prompt in user", async (p) => {
     const seen: any[] = [];

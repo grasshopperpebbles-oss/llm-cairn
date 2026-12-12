@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { Agent, fetch as undiciFetch, type Dispatcher } from "undici";
+import { hasErrorCode } from "../lib/errorCode.js";
 
 export interface UpstreamForwardDeps {
   url: string;
@@ -28,12 +29,8 @@ const CONNECTION_CODES = new Set([
 ]);
 
 /** True when fetch failed to connect (the code may sit on the error, its cause, or inside an AggregateError). */
-function isConnectionFailure(e: unknown, depth = 0): boolean {
-  if (!e || typeof e !== "object" || depth > 5) return false;
-  const code = (e as { code?: unknown }).code;
-  if (typeof code === "string" && CONNECTION_CODES.has(code)) return true;
-  if (e instanceof AggregateError && e.errors.some((x) => isConnectionFailure(x, depth + 1))) return true;
-  return isConnectionFailure((e as { cause?: unknown }).cause, depth + 1);
+function isConnectionFailure(e: unknown): boolean {
+  return hasErrorCode(e, CONNECTION_CODES);
 }
 
 /**

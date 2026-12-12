@@ -17,8 +17,11 @@ export interface StreamRouteDeps {
   openaiCompatible?: OpenAICompatibleConfig;
   /** Job kinds config. Absent means a kind on this route is 503. */
   kinds?: KindsConfig;
-  /** LLM_CAIRN_BLOCK_LIVE_API=1: a kind never falls back to a paid target. The live-API guard judges only the requested kind. */
-  blockPaid?: boolean;
+  /**
+   * LLM_CAIRN_BLOCK_LIVE_API=1: a kind never falls back to a paid target. The live-API guard judges only the requested
+   * kind. Required, so a wiring that leaves it out fails to compile instead of allowing paid fallbacks.
+   */
+  blockPaid: boolean;
   fetchImpl?: typeof fetch;
   runCli?: RunCli;
   buildOrchestratorImpl?: ProviderTargetDeps["buildOrchestratorImpl"];
@@ -85,7 +88,7 @@ export function makeStreamRoute(deps: StreamRouteDeps) {
         for await (const event of streamKind(kind, { system, user, messages, jsonSchema, temperature, maxTokens, timeoutMs }, {
           kinds: deps.kinds,
           selfMode: res.locals.selfMode === true,
-          blockPaid: deps.blockPaid === true,
+          blockPaid: deps.blockPaid,
           runCli: deps.runCli,
           fetchImpl: deps.fetchImpl,
           envKeys: deps.envKeys,

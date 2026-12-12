@@ -37,6 +37,7 @@ function fakeProviderClass(name: string, paid: boolean) {
 import { makeServiceAuth } from "../middleware/serviceAuth.js";
 import { makeLiveApiGuard } from "../middleware/liveApiGuard.js";
 import { makeCompleteRoute } from "../routes/complete.js";
+import { makeStreamRoute } from "../routes/stream.js";
 import { makeResearchRoute } from "../routes/research.js";
 import type { RunCli } from "../lib/cli/adapter.js";
 import type { RunClaude } from "../lib/claudeSelf.js";
@@ -85,7 +86,10 @@ function appWith(allowLive: boolean, kinds: KindsConfig | undefined, envKeys: ty
   const app = express();
   app.use(express.json({ limit: "8mb" }));
   app.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }), makeLiveApiGuard(allowLive, { cloudKeysConfigured, kinds, judgeKinds: true }));
-  app.post("/v1/complete", makeCompleteRoute({ envKeys, defaultTimeoutMs: 5000, kinds, runCli, runClaude }));
+  // blockPaid as server.ts sets it: the routes keep a kind from falling back to a paid target.
+  app.post("/v1/complete", makeCompleteRoute({ envKeys, defaultTimeoutMs: 5000, kinds, runCli, runClaude, blockPaid: !allowLive }));
+  app.use("/v1/stream", makeServiceAuth([{ key: KEY }], { allowSelf: true }), makeLiveApiGuard(allowLive, { cloudKeysConfigured, kinds, judgeKinds: true }));
+  app.post("/v1/stream", makeStreamRoute({ envKeys, defaultTimeoutMs: 5000, kinds, runCli, blockPaid: !allowLive }));
   // Wired as server.ts wires it: research does not take kinds, so its guard does not judge them.
   app.use("/v1/research", makeServiceAuth([{ key: KEY }]), makeLiveApiGuard(allowLive, { cloudKeysConfigured, kinds }));
   app.post("/v1/research", makeResearchRoute({ envKeys, defaultTimeoutMs: 5000 }));
@@ -97,6 +101,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     contacts.push(`fetch:${url}`);
+    // 10.0.0.x refuses the connection, so its kind falls back.
+    if (new URL(url).hostname.startsWith("10.0.0.")) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
     return new Response(JSON.stringify({ model: "local-reply", choices: [{ message: { content: "local-ok" } }] }), { status: 200 });
   }));
 });
@@ -104,9 +110,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 type Agent = Awaited<ReturnType<typeof serve>>;
 
-async function call(app: Agent, auth: string, body: object) {
+async function call(app: Agent, auth: string, body: object, route: "/v1/complete" | "/v1/stream" = "/v1/complete") {
   contacts.length = 0;
-  const res = await app.post("/v1/complete").set("Authorization", `Bearer ${auth}`).send(body);
+  const res = await app.post(route).set("Authorization", `Bearer ${auth}`).send(body);
   return { status: res.status, code: res.body?.code as string | undefined, contacted: [...contacts] };
 }
 
@@ -232,6 +238,42 @@ describe("no paid path with LLM_CAIRN_BLOCK_LIVE_API=1", () => {
           .send({ goal: "g", jsonSchema: { type: "object" }, kind: "light", ...(mode ? { mode } : {}) });
         const paid = contacts.filter((c) => c.startsWith("paid:"));
         if (paid.length && !live) failures.push(`research kind=light(${lightType}) mode=${mode ?? "default"} ${envName}: paid API called (${res.status})`);
+      }
+    }
+    expect(failures).toEqual([]);
+  });
+
+  it("fallback kinds never reach a paid target, at any hop, on /v1/complete and /v1/stream", async () => {
+    const DOWN_A = "http://10.0.0.1:1234/v1";
+    const DOWN_B = "http://10.0.0.2:1234/v1";
+    const oc = (baseUrl: string, fallback?: string, apiKey?: string): KindTarget =>
+      ({ type: "openai-compatible", baseUrl, model: "m", timeoutMs: 5000, ...(fallback ? { fallback } : {}), ...(apiKey ? { apiKey } : {}) });
+    const paidTargets: [string, KindTarget, string][] = [
+      ["paid provider", { type: "provider", provider: "gemini", model: "paid-model", timeoutMs: 5000 }, "paid:gemini"],
+      ["openai-compatible with an apiKey", oc("http://localhost:1234/v1", undefined, "sk-x"), "fetch:http://localhost:1234/v1/chat/completions"],
+      ["hosted openai-compatible", oc("https://api.openai.com/v1"), "fetch:https://api.openai.com/v1/chat/completions"],
+    ];
+    const failures: string[] = [];
+    for (const [paidName, paidTarget, paidContact] of paidTargets) {
+      const chains: [string, KindsConfig, string[]][] = [
+        ["second hop", { light: oc(DOWN_A, "heavy"), heavy: paidTarget }, [`fetch:${DOWN_A}/chat/completions`]],
+        ["third hop", { light: oc(DOWN_A, "heavy"), heavy: oc(DOWN_B, "paid"), paid: paidTarget }, [`fetch:${DOWN_A}/chat/completions`, `fetch:${DOWN_B}/chat/completions`]],
+      ];
+      for (const [hop, kinds, freeContacts] of chains) for (const route of ["/v1/complete", "/v1/stream"] as const) for (const live of LIVE) {
+        const app = await appWith(live, kinds, ENV_KEYS);
+        for (const [keyName, auth] of KEYS) {
+          const label = `${route} ${keyName} ${paidName} at the ${hop} live=${live}`;
+          const r = await call(app, auth, { user: "go", kind: "light" }, route);
+          if (!live) {
+            const expected = { status: 502, code: "TARGET_UNREACHABLE", contacted: freeContacts };
+            if (r.status !== expected.status || r.code !== expected.code || JSON.stringify(r.contacted) !== JSON.stringify(expected.contacted)) {
+              failures.push(`${label}: got ${r.status} ${r.code ?? ""} ${JSON.stringify(r.contacted)}, expected ${JSON.stringify(expected)}`);
+            }
+          } else if (route === "/v1/complete" && !r.contacted.includes(paidContact)) {
+            // With live API use allowed the same chain does reach the paid target: the blocked case is not vacuous.
+            failures.push(`${label}: expected the paid fallback to run, contacted ${JSON.stringify(r.contacted)}`);
+          }
+        }
       }
     }
     expect(failures).toEqual([]);

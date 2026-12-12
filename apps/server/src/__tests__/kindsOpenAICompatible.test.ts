@@ -26,7 +26,7 @@ function app() {
   const a = express();
   a.use(express.json({ limit: "8mb" }));
   a.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
-  a.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds, runCli, runClaude: async () => { throw new Error("must not reach the real claude"); } }));
+  a.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, kinds, runCli, runClaude: async () => { throw new Error("must not reach the real claude"); } }));
   return a;
 }
 const reply = (content: string, extra: object = {}) =>
@@ -161,7 +161,7 @@ describe("openai-compatible target request shape", () => {
   afterEach(restoreEnv);
 
   const runWith = (target: OpenAICompatibleTarget, req: Parameters<typeof runKind>[1], fetchImpl: typeof fetch) =>
-    runKind("light", req, { kinds: { light: target, heavy }, selfMode: true, runCli, fetchImpl, envKeys: {}, defaultTimeoutMs: 5000 });
+    runKind("light", req, { kinds: { light: target, heavy }, selfMode: true, blockPaid: false, runCli, fetchImpl, envKeys: {}, defaultTimeoutMs: 5000 });
   const recorder = () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const f = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return reply('{"ok":true}'); }) as unknown as typeof fetch;
@@ -207,7 +207,7 @@ describe("named extra kinds and reasoningEffort", () => {
     const a = express();
     a.use(express.json({ limit: "8mb" }));
     a.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
-    a.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds: k, runCli, runClaude: async () => { throw new Error("no"); } }));
+    a.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, kinds: k, runCli, runClaude: async () => { throw new Error("no"); } }));
     return a;
   };
 

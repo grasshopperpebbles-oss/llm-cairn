@@ -6,6 +6,7 @@ import express from "express";
 import { serve } from "./helpers/serve.js";
 import { makeServiceAuth } from "../middleware/serviceAuth.js";
 import { makeCompleteRoute } from "../routes/complete.js";
+import { makeStreamRoute } from "../routes/stream.js";
 import type { RunCli } from "../lib/cli/adapter.js";
 import type { CliTarget, KindsConfig, OpenAICompatibleTarget, ProviderTarget } from "../lib/kinds/config.js";
 import { runKind, streamKind, type KindDeps } from "../lib/kinds/runKind.js";
@@ -23,6 +24,23 @@ const reply = (content: string, model: string) =>
 const sse = (text: string) =>
   new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`, { status: 200, headers: { "content-type": "text/event-stream" } });
 const refused = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+const reset = () => Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNRESET" } });
+const enc = new TextEncoder();
+/** A 200 whose body sends `chunks` and then breaks, as a socket dropped mid-answer does. */
+const cutOff = (chunks: string[]) => new Response(new ReadableStream({
+  start(c) { for (const x of chunks) c.enqueue(enc.encode(x)); },
+  pull(c) { c.error(Object.assign(new TypeError("terminated"), { cause: { code: "UND_ERR_SOCKET" } })); },
+}), { status: 200 });
+const frame = (delta: Record<string, unknown>) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
+/** A fetch per host: GPU answers with `gpu`, the local host with `local` (defaults to a normal reply). */
+function perHost(gpu: (init: RequestInit) => Response | Promise<Response>, local: () => Response = () => reply("from local", "model-local")) {
+  const calls: string[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    calls.push(new URL(url).host);
+    return new URL(url).host === "192.168.1.50:1234" ? gpu(init) : local();
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
 
 /** A fetch that answers per host: "down" refuses the connection, "nomodel" is a 404, "slow" waits for the abort. */
 function hosts(map: Record<string, "down" | "nomodel" | "slow" | "ok" | "stream">) {
@@ -44,7 +62,7 @@ function hosts(map: Record<string, "down" | "nomodel" | "slow" | "ok" | "stream"
 
 const runCli = vi.fn<RunCli>(async () => streamOut("from cli"));
 const deps = (kinds: KindsConfig, f: typeof fetch, over: Partial<KindDeps> = {}): KindDeps =>
-  ({ kinds, selfMode: true, runCli, fetchImpl: f, envKeys: {}, defaultTimeoutMs: 5000, ...over });
+  ({ kinds, selfMode: true, blockPaid: false, runCli, fetchImpl: f, envKeys: {}, defaultTimeoutMs: 5000, ...over });
 
 let dir: string;
 let warn: ReturnType<typeof vi.spyOn>;
@@ -131,7 +149,7 @@ describe("runKind fallback", () => {
     const k: KindsConfig = { light: oc(GPU, "gpu-model", { fallback: "heavy" }), heavy: oc(LOCAL, "local-model", { fallback: "local-cli" }), "local-cli": cli() };
     const r = await runKind("light", { user: "go" }, deps(k, f));
     expect(r).toMatchObject({ text: "from cli", kind: "light", fallbackKind: "local-cli", fallbackOccurred: true, providerUsed: "self" });
-    expect(log.mock.calls.map((c) => c[0])).toEqual(["[kind] light -> heavy (TARGET_UNREACHABLE)", "[kind] heavy -> local-cli (TARGET_UNREACHABLE)"]);
+    expect(log.mock.calls.map((c: unknown[]) => c[0])).toEqual(["[kind] light -> heavy (TARGET_UNREACHABLE)", "[kind] heavy -> local-cli (TARGET_UNREACHABLE)"]);
   });
 
   it("a paid fallback while live API use is blocked throws the original error", async () => {
@@ -154,7 +172,7 @@ describe("runKind fallback", () => {
     const k = kinds({ heavy: cli() });
     const { f } = hosts({ "192.168.1.50:1234": "down" });
     runCli.mockImplementationOnce(async () => "not json at all");
-    await expect(runKind("light", { user: "go", jsonSchema: { type: "object" } }, deps(k, f))).rejects.toMatchObject({ message: expect.stringContaining("Heavy job") });
+    await expect(runKind("light", { user: "go", jsonSchema: { type: "object" } }, deps(k, f))).rejects.toMatchObject({ code: "PROVIDER_ERROR", message: expect.stringContaining("Heavy job") });
   });
 
   it("the fallback's own requiresPath and fallback apply in turn", async () => {
@@ -168,6 +186,88 @@ describe("runKind fallback", () => {
     const r = await runKind("light", { user: "go" }, deps(k, f));
     expect(r.fallbackKind).toBe("local-cli");
     expect(log).toHaveBeenCalledWith("[kind] heavy -> local-cli (TARGET_UNAVAILABLE)");
+  });
+});
+
+describe("falls back only when the request never reached the target", () => {
+  const k = (): KindsConfig => ({ light: oc(GPU, "gpu-model", { fallback: "heavy" }), heavy: oc(LOCAL, "local-model") });
+  const collect = async (gen: AsyncGenerator<{ type: string }>) => { const out: any[] = []; for await (const e of gen) out.push(e); return out; };
+
+  it("ECONNREFUSED falls back", async () => {
+    quiet();
+    const { f, calls } = perHost(() => { throw refused(); });
+    expect(await runKind("light", { user: "go" }, deps(k(), f))).toMatchObject({ fallbackOccurred: true, fallbackKind: "heavy" });
+    expect(calls).toEqual(["192.168.1.50:1234", "127.0.0.1:11434"]);
+  });
+
+  it("ECONNRESET before headers does not fall back: the request may have been sent", async () => {
+    const { f, calls } = perHost(() => { throw reset(); });
+    await expect(runKind("light", { user: "go" }, deps(k(), f))).rejects.toMatchObject({ code: "PROVIDER_ERROR", message: expect.stringContaining("Light job") });
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+
+  it("a 200 with a truncated body does not fall back", async () => {
+    const { f, calls } = perHost(() => cutOff(['{"choices":[']));
+    await expect(runKind("light", { user: "go" }, deps(k(), f))).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+
+  it("a stream that answered 200 with reasoning-only frames and then dropped does not fall back", async () => {
+    const { f, calls } = perHost(() => cutOff([frame({ reasoning_content: "thinking" })]), () => sse("from local"));
+    await expect(collect(streamKind("light", { user: "go" }, deps(k(), f)))).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+
+  it("a stream error after the first event does not fall back", async () => {
+    const { f, calls } = perHost(() => cutOff([frame({ content: "hi" })]), () => sse("from local"));
+    const seen: string[] = [];
+    const run = async () => { for await (const e of streamKind("light", { user: "go" }, deps(k(), f))) seen.push(e.type); };
+    await expect(run()).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+    expect(seen.slice(0, 2)).toEqual(["response.start", "content.delta"]);
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+});
+
+describe("one deadline across the chain", () => {
+  const k = (): KindsConfig => ({ light: oc(GPU, "gpu-model", { fallback: "heavy" }), heavy: oc(LOCAL, "local-model") });
+  const collect = async (gen: AsyncGenerator<{ type: string }>) => { const out: any[] = []; for await (const e of gen) out.push(e); return out; };
+  /** Refuses the connection after `ms`, ignoring the abort, as a slow connect attempt that fails late would. */
+  const lateRefusal = (ms: number) => () => new Promise<Response>((_res, rej) => setTimeout(() => rej(refused()), ms));
+  const waitForAbort = (init: RequestInit) =>
+    new Promise<Response>((_res, rej) => init.signal!.addEventListener("abort", () => rej(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+
+  it("a fallback gets only the time left of the request's timeoutMs", async () => {
+    quiet();
+    const calls: string[] = [];
+    const f = (async (url: string, init: RequestInit) => {
+      calls.push(new URL(url).host);
+      return new URL(url).host === "192.168.1.50:1234" ? lateRefusal(300)() : waitForAbort(init);
+    }) as unknown as typeof fetch;
+    const started = Date.now();
+    await expect(runKind("light", { user: "go", timeoutMs: 600 }, deps(k(), f))).rejects.toMatchObject({ code: "TARGET_TIMEOUT", message: expect.stringContaining("Heavy job") });
+    expect(Date.now() - started).toBeLessThan(900);
+    expect(calls).toEqual(["192.168.1.50:1234", "127.0.0.1:11434"]);
+  });
+
+  it("no time left for the fallback throws the last error without calling it", async () => {
+    quiet();
+    const { f, calls } = perHost(lateRefusal(400));
+    await expect(runKind("light", { user: "go", timeoutMs: 300 }, deps(k(), f))).rejects.toMatchObject({ code: "TARGET_UNREACHABLE", message: expect.stringContaining("Light jobs") });
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+
+  it("streams: no time left for the fallback throws the last error without calling it", async () => {
+    quiet();
+    const { f, calls } = perHost(lateRefusal(400), () => sse("from local"));
+    await expect(collect(streamKind("light", { user: "go", timeoutMs: 300 }, deps(k(), f)))).rejects.toMatchObject({ code: "TARGET_UNREACHABLE" });
+    expect(calls).toEqual(["192.168.1.50:1234"]);
+  });
+
+  it("without a request timeoutMs each hop uses its own", async () => {
+    quiet();
+    const { f } = perHost(lateRefusal(300));
+    const r = await runKind("light", { user: "go" }, deps({ light: oc(GPU, "gpu-model", { fallback: "heavy", timeoutMs: 200 }), heavy: oc(LOCAL, "local-model", { timeoutMs: 200 }) }, f));
+    expect(r).toMatchObject({ fallbackOccurred: true, fallbackKind: "heavy" });
   });
 });
 
@@ -206,5 +306,21 @@ describe("POST /v1/complete passes blockPaid to the fallback", () => {
     const r = await (await serve(app)).post("/v1/complete").set("Authorization", "Bearer self").send({ user: "go", kind: "light" });
     expect(r.status).toBe(502);
     expect(r.body.code).toBe("TARGET_UNREACHABLE");
+  });
+});
+
+describe("POST /v1/stream passes blockPaid to the fallback", () => {
+  it("blockPaid on the route keeps a paid fallback from running", async () => {
+    const f = vi.fn(async () => { throw refused(); }) as unknown as typeof fetch;
+    const build = vi.fn(() => { throw new Error("paid fallback must not run"); });
+    const k: KindsConfig = { light: oc(GPU, "gpu-model", { fallback: "heavy" }), heavy: paid };
+    const app = express();
+    app.use(express.json());
+    app.use("/v1/stream", makeServiceAuth([{ key: "k".repeat(32) }], { allowSelf: true }));
+    app.post("/v1/stream", makeStreamRoute({ envKeys: { gemini: "env-g" }, defaultTimeoutMs: 5000, kinds: k, fetchImpl: f, blockPaid: true, buildOrchestratorImpl: build as any }));
+    const r = await (await serve(app)).post("/v1/stream").set("Authorization", "Bearer self").send({ user: "go", kind: "light" });
+    expect(r.status).toBe(502);
+    expect(r.body.code).toBe("TARGET_UNREACHABLE");
+    expect(build).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ function makeTestApp(deps: { envKeys?: KeyBundle; defaultTimeoutMs?: number } = 
     makeCompleteRoute({
       envKeys: deps.envKeys ?? {},
       defaultTimeoutMs: deps.defaultTimeoutMs ?? 5000,
+      blockPaid: false,
     })
   );
   return app;
@@ -222,7 +223,7 @@ describe("POST /v1/complete — messages", () => {
       seen.input = input;
       return JSON.stringify({ type: "result", result: "ducks", modelUsage: { "claude-sonnet-5-5": {} } });
     };
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude }));
     const r = await post(app, { mode: "claude_only", model: "claude-sonnet-5-5", messages: [{ role: "user", content: [IMG, { type: "text", text: "what is this" }] }] }, "self");
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ text: "ducks", providerUsed: "self", model: "claude-sonnet-5-5" });
@@ -236,7 +237,7 @@ describe("POST /v1/complete — messages", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 20) }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude, cliSlots: makeCliSlots(1, 20) }));
     const first = post(app, { mode: "claude_only", user: "one" }, "self");
     await new Promise((r) => setTimeout(r, 30));
     const second = await post(app, { mode: "claude_only", user: "two" }, "self");
@@ -258,7 +259,7 @@ describe("POST /v1/complete — messages", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 60_000) }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude, cliSlots: makeCliSlots(1, 60_000) }));
     const first = post(app, { mode: "claude_only", user: "one", timeoutMs: 5000 }, "self");
     await new Promise((r) => setTimeout(r, 30));
     const second = post(app, { mode: "claude_only", user: "two", timeoutMs: 2000 }, "self");
@@ -280,7 +281,7 @@ describe("POST /v1/complete — messages", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 2000) }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude, cliSlots: makeCliSlots(1, 2000) }));
     const server = createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/complete`;
@@ -316,7 +317,7 @@ describe("POST /v1/complete — messages", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude, cliSlots: makeCliSlots(1, 2000) }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude, cliSlots: makeCliSlots(1, 2000) }));
     const server = createServer(app);
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/complete`;
@@ -348,7 +349,7 @@ describe("POST /v1/complete — messages", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude }));
     const r = await post(app, { mode: "claude_only", user: "hi" }, "self");
     expect(r.status).toBe(503);
     expect(r.body).toMatchObject({ code: "ENGINE_ACCOUNT_UNAVAILABLE", details: { reason: "signed_out" } });
@@ -358,7 +359,7 @@ describe("POST /v1/complete — messages", () => {
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
     const runClaude = async (): Promise<string> => { throw new Error("CLI must not be spawned"); };
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, runClaude }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, runClaude }));
     const r = await post(app, { mode: "mock", user: "hi" }, "self");
     expect(r.status).toBe(200);
     expect(r.body.providerUsed).toBe("mock");

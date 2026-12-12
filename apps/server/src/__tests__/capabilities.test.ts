@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
 import express from "express";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { serve } from "./helpers/serve.js";
 import { makeServiceAuth } from "../middleware/serviceAuth.js";
 import { makeCapabilitiesRoute } from "../routes/capabilities.js";
@@ -126,6 +129,21 @@ describe("GET /v1/capabilities kinds", () => {
     expect(r.body.kinds.heavy).toMatchObject({ type: "cli", reachable: false, reason: "needs /nonexistent-llm-cairn-test/models; it isn't there." });
     expect("fallback" in r.body.kinds.heavy).toBe(false);
     expect(probe).not.toHaveBeenCalled();
+  });
+
+  it("checks requiresPath on every read, outside the 10 s reachability cache", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "caps-requires-"));
+    try {
+      const probe = vi.fn(async () => true);
+      const k: KindsConfig = { light: kinds.light, heavy: { ...kinds.heavy, requiresPath: dir } as KindsConfig["heavy"] };
+      const app = build({ kinds: k, fetchImplementation: okFetch(), probeCli: probe });
+      expect((await get(app)).body.kinds.heavy).toMatchObject({ reachable: true });
+      rmSync(dir, { recursive: true, force: true });
+      expect((await get(app)).body.kinds.heavy).toMatchObject({ reachable: false, reason: `needs ${dir}; it isn't there.` });
+      expect(probe).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("no kinds config -> kinds omitted", async () => {

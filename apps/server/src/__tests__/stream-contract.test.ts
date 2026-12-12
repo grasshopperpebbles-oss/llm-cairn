@@ -87,7 +87,7 @@ describe("POST /v1/stream", () => {
     app = express();
     app.use(express.json());
     app.use("/v1/stream", makeServiceAuth([{ key: TEST_KEY }]));
-    app.post("/v1/stream", makeStreamRoute({ envKeys: {}, defaultTimeoutMs: 5000 }));
+    app.post("/v1/stream", makeStreamRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false }));
   });
 
   it("requires auth", async () => {
@@ -124,6 +124,7 @@ describe("POST /v1/stream", () => {
     kindApp.post("/v1/stream", makeStreamRoute({
       envKeys: {},
       defaultTimeoutMs: 5000,
+      blockPaid: false,
       kinds: {
         light: { type: "openai-compatible", baseUrl: "http://127.0.0.1:1234/v1", model: "gemma", timeoutMs: 5000 },
         heavy: { type: "cli", cli: "claude", timeoutMs: 5000, maxConcurrency: 2 },
@@ -147,6 +148,7 @@ describe("POST /v1/stream", () => {
     kindApp.post("/v1/stream", makeStreamRoute({
       envKeys: {},
       defaultTimeoutMs: 5000,
+      blockPaid: false,
       fetchImpl,
       kinds: {
         light: { type: "openai-compatible", baseUrl: "http://127.0.0.1:1234/v1", model: "gemma", timeoutMs: 5000 },
@@ -172,6 +174,7 @@ describe("POST /v1/stream", () => {
     kindApp.post("/v1/stream", makeStreamRoute({
       envKeys: {},
       defaultTimeoutMs: 5000,
+      blockPaid: false,
       kinds: {
         light: { type: "openai-compatible", baseUrl: "http://127.0.0.1:1234/v1", model: "gemma", timeoutMs: 5000 },
         heavy: { type: "cli", cli: "claude", timeoutMs: 5000, maxConcurrency: 2 },
@@ -191,7 +194,7 @@ describe("POST /v1/stream", () => {
       const selfApp = express();
       selfApp.use(express.json());
       selfApp.use("/v1/stream", makeServiceAuth([{ key: TEST_KEY }], { allowSelf: true }));
-      selfApp.post("/v1/stream", makeStreamRoute({ envKeys: { openai: "sk-test-not-real" }, defaultTimeoutMs: 5000 }));
+      selfApp.post("/v1/stream", makeStreamRoute({ envKeys: { openai: "sk-test-not-real" }, defaultTimeoutMs: 5000, blockPaid: false }));
       const server = await serve(selfApp);
       for (const body of [{ user: "hi" }, { user: "hi", mode: "openai_only" }]) {
         const response = await server.post("/v1/stream").set("Authorization", "Bearer self").send(body);

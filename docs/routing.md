@@ -73,4 +73,6 @@ The forward sets no time limit of its own on the upstream's answer; the upstream
 
 The caller's key is passed on as is, so it must be valid on the upstream too. The `self` key is accepted only from loopback, so it works upstream only when the upstream URL is itself a loopback address (for example a tunnel to it). The forward sends the upstream's own host as `Host`, so `LLM_CAIRN_SELF_HOSTS` is not needed on the upstream for that.
 
+A forwarded `kind` request runs with the upstream's kinds file, including its `fallback` chains, not this gateway's. This gateway's kinds and fallbacks apply only when it serves the request itself. See [kinds.md](kinds.md#fallback).
+
 At startup the gateway prints `[config] Upstream: <url> (local fallback)`.

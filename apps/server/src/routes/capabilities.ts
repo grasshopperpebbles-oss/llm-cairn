@@ -1,10 +1,10 @@
 import type { Request, Response } from "express";
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import type { KeyBundle } from "../lib/buildOrchestrator.js";
 import { kindNames, type Kind, type KindsConfig, type KindTarget } from "../lib/kinds/config.js";
 import { CLI_ADAPTERS } from "../lib/cli/registry.js";
 import { cliChildEnv } from "../lib/cli/adapter.js";
+import { pathExists } from "../lib/kinds/runKind.js";
 
 /**
  * One job kind as reported to callers. Never carries the target's apiKey.
@@ -154,7 +154,7 @@ function fact(
 export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
   const fetchImpl = deps.fetchImplementation ?? globalThis.fetch;
   const probeCli = deps.probeCli ?? defaultProbeCli;
-  const kindCache = new Map<Kind, { at: number; info: Promise<KindInfo> }>();
+  const kindCache = new Map<Kind, { at: number; probe: Promise<{ reachable: boolean | null; checkedAt: string }> }>();
 
   /** What the kind is and where it goes, without asking the target. */
   function describeKind(target: KindTarget, checkedAt: string): Omit<KindInfo, "reachable"> {
@@ -205,22 +205,25 @@ export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
     }
   }
 
-  async function probeKind(target: KindTarget): Promise<KindInfo> {
-    const info = { ...describeKind(target, new Date().toISOString()), ...(target.fallback ? { fallback: target.fallback } : {}) };
+  /**
+   * The kind's report. A missing requiresPath is checked on every call, outside the cache, so it agrees with the
+   * per-request check; the target's reachability is cached per kind for 10 s so polling /v1/capabilities cannot
+   * hammer a target.
+   */
+  async function kindInfo(kind: Kind, target: KindTarget): Promise<KindInfo> {
+    const fallback = target.fallback ? { fallback: target.fallback } : {};
     // A missing requiresPath means the target is never called, so it is not reachable whatever a probe would say.
-    if (target.requiresPath && !existsSync(target.requiresPath)) {
-      return { ...info, reachable: false, reason: `needs ${target.requiresPath}; it isn't there.` };
+    if (target.requiresPath && !(await pathExists(target.requiresPath))) {
+      return { ...describeKind(target, new Date().toISOString()), ...fallback, reachable: false, reason: `needs ${target.requiresPath}; it isn't there.` };
     }
-    return { ...info, reachable: await probeReachable(target) };
-  }
-
-  /** Reachability is cached per kind for 10 s so polling /v1/capabilities cannot hammer a target. */
-  function kindInfo(kind: Kind, target: KindTarget): Promise<KindInfo> {
-    const hit = kindCache.get(kind);
-    if (hit && Date.now() - hit.at < KIND_REACHABILITY_TTL_MS) return hit.info;
-    const info = probeKind(target);
-    kindCache.set(kind, { at: Date.now(), info });
-    return info;
+    let hit = kindCache.get(kind);
+    if (!hit || Date.now() - hit.at >= KIND_REACHABILITY_TTL_MS) {
+      const checkedAt = new Date().toISOString();
+      hit = { at: Date.now(), probe: probeReachable(target).then((reachable) => ({ reachable, checkedAt })) };
+      kindCache.set(kind, hit);
+    }
+    const { reachable, checkedAt } = await hit.probe;
+    return { ...describeKind(target, checkedAt), ...fallback, reachable };
   }
 
   return async function capabilitiesHandler(req: Request, res: Response): Promise<void> {

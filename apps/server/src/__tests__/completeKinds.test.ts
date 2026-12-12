@@ -23,7 +23,7 @@ function appWith(kinds: KindsConfig, run: RunCli | ((calls: Call[]) => RunCli), 
   const app = express();
   app.use(express.json({ limit: "8mb" }));
   app.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
-  app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds, runCli, runClaude: async () => { throw new Error("test app must not reach the real claude"); } }));
+  app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, kinds, runCli, runClaude: async () => { throw new Error("test app must not reach the real claude"); } }));
   return app;
 }
 const ok = (text = "done"): RunCli => async () => streamOut(text);
@@ -157,7 +157,7 @@ describe("POST /v1/complete with a kind (CLI targets)", () => {
     const app = express();
     app.use(express.json());
     app.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds, runClaude: async (args) => { seen.push(args); return streamOut("plain"); }, runCli: async () => { throw new Error("no CLI expected"); } }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, kinds, runClaude: async (args) => { seen.push(args); return streamOut("plain"); }, runCli: async () => { throw new Error("no CLI expected"); } }));
     const r = await self(app, { user: "go" });
     expect(r.status).toBe(200);
     expect(r.body.text).toBe("plain");
@@ -181,7 +181,7 @@ describe("queue wait counts toward the kind timeout", () => {
       if (seen.length === 1) await gate;
       return streamOut("ok");
     };
-    const deps = { kinds, selfMode: true, runCli, envKeys: {}, defaultTimeoutMs: 5000 };
+    const deps = { kinds, selfMode: true, blockPaid: false, runCli, envKeys: {}, defaultTimeoutMs: 5000 };
     const first = runKind("heavy", { user: "one", timeoutMs: 60000 }, deps);
     const second = runKind("heavy", { user: "two", timeoutMs: 60000 }, deps);
     await Promise.resolve();
@@ -203,7 +203,7 @@ describe("shared CLI limit", () => {
     const app = express();
     app.use(express.json({ limit: "8mb" }));
     app.use("/v1/complete", makeServiceAuth([{ key: KEY }], { allowSelf: true }));
-    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, kinds: { heavy: cli() }, runCli, runClaude, cliSlots: makeCliSlots(1, 20) }));
+    app.post("/v1/complete", makeCompleteRoute({ envKeys: {}, defaultTimeoutMs: 5000, blockPaid: false, kinds: { heavy: cli() }, runCli, runClaude, cliSlots: makeCliSlots(1, 20) }));
     const agent = await serve(app);
     const first = agent.post("/v1/complete").set("Authorization", "Bearer self").send({ user: "go", kind: "heavy" }).then((r) => r);
     await new Promise((r) => setTimeout(r, 30));
