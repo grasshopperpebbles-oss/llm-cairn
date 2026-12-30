@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
 - `POST /v1/embed`: `{ kind, input: string[] }` (1 to 64 non-empty strings, at most 32,000 characters each and 256,000 in all) returns `{ model, dimensions, vectors }`, one vector per input, in input order. The kind's target must be `openai-compatible`; the gateway calls `{baseUrl}/embeddings`. Uses the same gateway-key auth and live-API guard as `/v1/complete`, and the target's `timeoutMs`, `maxConcurrency` and `requiresPath`. A `cli` or `provider` target answers 400 `KIND_CANNOT_EMBED`; a kind missing from the kinds file answers 503 `KINDS_NOT_CONFIGURED`; upstream failures answer 502 (`PROVIDER_ERROR`, `TARGET_UNREACHABLE`, `TARGET_MODEL_UNAVAILABLE`) or 504 `TARGET_TIMEOUT`. No fallback. See [docs/kinds.md](docs/kinds.md#embeddings).
 - `/v1/capabilities` lists an `embeddings` capability: supported when some kind has an `openai-compatible` target.
