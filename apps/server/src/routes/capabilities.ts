@@ -280,6 +280,7 @@ export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
       }
     }
 
+    const embedKinds = deps.kinds ? kindNames(deps.kinds).filter((k) => deps.kinds![k]!.type === "openai-compatible") : [];
     const capabilities: CapabilityFact[] = [
       fact(
         "completion",
@@ -327,6 +328,15 @@ export function makeCapabilitiesRoute(deps: CapabilitiesRouteDeps) {
         "Per-request intent routing is available on POST /v1/complete and POST /v1/research via mode:router with task/policy (experimental). Model availability is reported separately by hosted-providers and local-runtime."
       ),
       streamingFact(deps),
+      fact(
+        "embeddings",
+        embedKinds.length ? "supported" : "unsupported",
+        "configuration",
+        "POST /v1/embed",
+        embedKinds.length
+          ? `Embeddings are available on POST /v1/embed for kinds on an openai-compatible target: ${embedKinds.join(", ")}.`
+          : "No kind in the kinds file has an openai-compatible target, so POST /v1/embed has nothing to call."
+      ),
     ];
 
     const filterId = typeof req.params.id === "string" ? req.params.id : undefined;

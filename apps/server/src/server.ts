@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadRegistry, type ModelRegistry } from "@grasshopperpebbles/llm-cairn";
 import { makeCompleteRoute } from "./routes/complete.js";
 import { makeStreamRoute } from "./routes/stream.js";
+import { makeEmbedRoute } from "./routes/embed.js";
 import { makeResearchRoute } from "./routes/research.js";
 import { makeHealthRoute } from "./routes/health.js";
 import { makeReadyRoute } from "./routes/ready.js";
@@ -136,6 +137,10 @@ app.post("/v1/complete", makeCompleteRoute(routeDeps));
 // Kind requests on /v1/stream are judged by the same target rules as /v1/complete.
 app.use("/v1/stream", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward, completeLiveApiGuard);
 app.post("/v1/stream", makeStreamRoute(routeDeps));
+
+// Embeddings run on a kind's openai-compatible target, so the kind rules (and the live-API guard on it) apply as on /v1/complete.
+app.use("/v1/embed", makeServiceAuth(config.apiKeys, selfAuthOptions), requestLog, ...upstreamForward, completeLiveApiGuard);
+app.post("/v1/embed", makeEmbedRoute(routeDeps));
 
 app.use("/v1/research", makeServiceAuth(config.apiKeys), requestLog, ...upstreamForward, liveApiGuard);
 app.post("/v1/research", makeResearchRoute(routeDeps));

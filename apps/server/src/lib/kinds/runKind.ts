@@ -63,7 +63,7 @@ export interface KindResponse {
 // One limiter per kind target, built on first use so concurrency is shared across requests.
 // Keyed by the target object, so a different config (tests) gets its own limiter.
 const limiters = new WeakMap<object, ReturnType<typeof makeLimiter>>();
-function limiterFor(target: CliTarget | OpenAICompatibleTarget) {
+export function limiterFor(target: CliTarget | OpenAICompatibleTarget) {
   let l = limiters.get(target);
   if (!l) { l = makeLimiter(target.maxConcurrency); limiters.set(target, l); }
   return l;
@@ -164,7 +164,7 @@ export async function pathExists(path: string): Promise<boolean> {
 }
 
 /** A target whose requiresPath is missing is not called. Checked per request: a drive can come and go. */
-async function checkRequiredPath(kind: Kind, target: KindTarget): Promise<void> {
+export async function checkRequiredPath(kind: Kind, target: KindTarget): Promise<void> {
   if (target.requiresPath && !(await pathExists(target.requiresPath))) throw targetUnavailable(kind, whereOf(target), target.requiresPath);
 }
 

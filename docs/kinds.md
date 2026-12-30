@@ -47,6 +47,39 @@ Every target type also takes two optional fields:
 
 A kind's response has the usual fields plus `kind`, and `providerUsed` and `model` name what answered. `/v1/capabilities` lists each configured kind and whether its target is reachable (not checked for paid provider targets, which would cost money to probe).
 
+## Embeddings
+
+`POST /v1/embed` turns text into vectors using a kind whose target is `openai-compatible` (LM Studio, vLLM, Ollama's `/v1`, and similar), so point the kind at an embedding model:
+
+```json
+"embed": {
+  "type": "openai-compatible",
+  "baseUrl": "http://127.0.0.1:1234/v1",
+  "model": "text-embedding-nomic-embed-text-v1.5",
+  "timeoutMs": 30000,
+  "maxConcurrency": 2
+}
+```
+
+Request: `{ "kind": "embed", "input": ["first text", "second text"] }`. `input` has 1 to 64 strings, each non-empty and at most 32,000 characters, 256,000 in all. Response:
+
+```json
+{ "model": "text-embedding-nomic-embed-text-v1.5", "dimensions": 768, "vectors": [[0.01, "..."], [0.02, "..."]] }
+```
+
+`vectors[i]` is the embedding of `input[i]`. The gateway sends `{ "model", "input" }` to `{baseUrl}/embeddings` and reads `data[].embedding` (by `index`). `model` is what the server reports, else the target's `model`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | Bad body: empty or oversized `input`, empty string, bad `kind` name. |
+| 400 | `KIND_CANNOT_EMBED` | The kind's target is `cli` or `provider`. |
+| 401 / 403 | | Missing or wrong key; `LIVE_API_BLOCKED` for a paid target while `LLM_CAIRN_BLOCK_LIVE_API=1`. |
+| 502 | `PROVIDER_ERROR`, `TARGET_UNREACHABLE`, `TARGET_MODEL_UNAVAILABLE` | The server failed, did not answer, has no such model, or sent a malformed answer. |
+| 503 | `KINDS_NOT_CONFIGURED` | No kinds file, or the kind is not in it. |
+| 504 | `TARGET_TIMEOUT` | No answer within the target's `timeoutMs`. |
+
+The target's `timeoutMs`, `maxConcurrency` and `requiresPath` apply. `fallback` is ignored: vectors from different models are not comparable.
+
 ## Fallback
 
 A kind whose target can't run the request is retried on the kind its `fallback` names. That kind runs the same request with its own checks, and its own `fallback` applies in turn, so a chain (`a` to `b` to `c`) works. The file is refused at startup if a `fallback` names a kind that doesn't exist, names the kind itself, or forms a cycle.

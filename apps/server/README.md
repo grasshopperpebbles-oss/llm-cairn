@@ -1,6 +1,6 @@
 # @grasshopperpebbles/llm-cairn-server
 
-The llm-cairn gateway server: one HTTP API (`/v1/complete`, `/v1/stream`, `/v1/research`) in front of Anthropic, OpenAI, Gemini, Grok, Ollama, OpenAI-compatible endpoints and local CLIs. You run it yourself.
+The llm-cairn gateway server: one HTTP API (`/v1/complete`, `/v1/stream`, `/v1/embed`, `/v1/research`) in front of Anthropic, OpenAI, Gemini, Grok, Ollama, OpenAI-compatible endpoints and local CLIs. You run it yourself.
 
 Needs Node 22 or newer.
 

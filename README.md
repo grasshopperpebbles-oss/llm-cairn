@@ -100,6 +100,7 @@ All routes except `/health` and `/health/live` need a gateway key, sent as `Auth
 |---|---|
 | `POST /v1/complete` | One completion. Send `user` or `messages`, plus a `mode` or a `kind`. Optional `system`, `jsonSchema`, `temperature`, `maxTokens`, `model`, `timeoutMs`, and for `router` mode `task` and `policy`. |
 | `POST /v1/stream` | The same request, answered as server-sent events (`response.start`, `content.delta`, `usage`, `response.completed`). |
+| `POST /v1/embed` | Embeddings. Send `{ "kind", "input": ["..."] }` (1 to 64 non-empty strings); the kind must go to an `openai-compatible` target. Returns `{ model, dimensions, vectors }` in input order. See [docs/kinds.md](docs/kinds.md#embeddings). |
 | `POST /v1/research` | Web-search research that returns JSON matching your `jsonSchema`, with sources. |
 | `GET /v1/capabilities`, `GET /v1/capabilities/:id` | What this gateway can do right now, from its configuration; the second form returns one capability. |
 | `GET /health` | Liveness, no key needed. Returns `{"ok":true,"version":"..."}`. |
